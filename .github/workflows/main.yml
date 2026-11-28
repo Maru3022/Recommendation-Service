@@ -50,6 +50,7 @@ jobs:
             --name "$CONTAINER" \
             --read-only \
             --tmpfs /tmp:rw,noexec,nosuid,size=64m \
+            --add-host api-gateway:127.0.0.1 \
             --publish 127.0.0.1:18080:8080 \
             "$IMAGE"
           test "$(docker inspect --format '{{.Config.User}}' "$CONTAINER")" = 101
