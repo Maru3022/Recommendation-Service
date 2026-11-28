@@ -14,6 +14,7 @@ import java.util.Optional;
 
 import static org.junit.jupiter.api.Assertions.assertArrayEquals;
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.Mockito.*;
@@ -142,7 +143,9 @@ class MediaControllerTest {
         String url = controller.upload("alice", file).getBody().get("url");
         String storedName = url.substring("/api/v1/media/".length());
 
-        assertTrue(storedName.endsWith("-secret.png"));
+        assertTrue(storedName.endsWith(".png"));
+        assertFalse(storedName.contains("secret"));
+        assertFalse(storedName.contains(".."));
         assertTrue(java.nio.file.Files.isRegularFile(storage.resolve(storedName)));
     }
 }

@@ -53,7 +53,7 @@ public class MediaController {
         try (InputStream validationStream = file.getInputStream()) {
             verifiedContentType = detectAllowedContentType(original, validationStream);
         }
-        String safeName = ownerPrefix + UUID.randomUUID() + "-" + original;
+        String safeName = ownerPrefix + UUID.randomUUID() + extensionFor(verifiedContentType, original);
         try (InputStream content = file.getInputStream()) {
             if (objectStorage.isPresent()) {
                 objectStorage.get().upload(safeName, content, file.getSize(), verifiedContentType);
@@ -155,6 +155,22 @@ public class MediaController {
         return safeName.isBlank() || ".".equals(safeName) || "..".equals(safeName)
                 ? "file"
                 : safeName;
+    }
+
+    private String extensionFor(String contentType, String originalName) {
+        String name = originalName.toLowerCase(Locale.ROOT);
+        return switch (contentType) {
+            case MediaType.IMAGE_JPEG_VALUE -> name.endsWith(".jpeg") ? ".jpeg" : ".jpg";
+            case MediaType.IMAGE_PNG_VALUE -> ".png";
+            case "image/webp" -> ".webp";
+            case "video/mp4" -> ".mp4";
+            case "video/webm" -> ".webm";
+            case MediaType.APPLICATION_PDF_VALUE -> ".pdf";
+            case MediaType.TEXT_PLAIN_VALUE -> ".txt";
+            case MediaType.APPLICATION_OCTET_STREAM_VALUE ->
+                    name.endsWith(".xlsx") ? ".xlsx" : ".docx";
+            default -> throw new IllegalStateException("Unsupported validated media type");
+        };
     }
 
     private String detectAllowedContentType(String originalName, InputStream content) throws IOException {

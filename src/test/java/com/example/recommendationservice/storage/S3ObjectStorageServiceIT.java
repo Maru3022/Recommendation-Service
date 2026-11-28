@@ -30,7 +30,8 @@ class S3ObjectStorageServiceIT {
     @Container
     private static final LocalStackContainer LOCALSTACK = new LocalStackContainer(
             DockerImageName.parse(
-                    "localstack/localstack:4.14.0@sha256:3ebc37595918b8accb852f8048fef2aff047d465167edd655528065b07bc364a"))
+                    "localstack/localstack:4.14.0@sha256:3ebc37595918b8accb852f8048fef2aff047d465167edd655528065b07bc364a")
+                    .asCompatibleSubstituteFor("localstack/localstack"))
             .withServices(LocalStackContainer.Service.S3);
 
     private static S3Client s3Client;
