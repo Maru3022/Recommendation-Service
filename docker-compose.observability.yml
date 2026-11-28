@@ -4,10 +4,10 @@
 name: recommendation-service
 
 services:
-  zipkin:
-    image: openzipkin/zipkin:3.6.1
+  jaeger:
+    image: jaegertracing/jaeger:2.23.0
     ports:
-      - "127.0.0.1:9411:9411"
+      - "127.0.0.1:16686:16686"
     networks:
       - recommendation-net
 
@@ -21,7 +21,7 @@ services:
     volumes:
       - ./monitoring/otel/collector-config.yaml:/etc/otelcol-contrib/config.yaml:ro
     depends_on:
-      zipkin:
+      jaeger:
         condition: service_started
     networks:
       - recommendation-net
