@@ -1,12 +1,12 @@
 package com.example.recommendationservice.controller;
 
 import org.springframework.beans.factory.annotation.Value;
-import org.springframework.core.io.Resource;
-import org.springframework.core.io.UrlResource;
 import org.springframework.http.*;
+import org.springframework.web.servlet.mvc.method.annotation.StreamingResponseBody;
 import org.springframework.web.bind.annotation.*;
 import org.springframework.web.multipart.MultipartFile;
 
+import java.io.InputStream;
 import java.io.IOException;
 import java.nio.file.*;
 import java.util.Map;
@@ -49,13 +49,17 @@ public class MediaController {
         }
         String ownerPrefix = ownerPrefix(userId);
         String original = file.getOriginalFilename() == null ? "file" : Paths.get(file.getOriginalFilename()).getFileName().toString();
-        byte[] content = file.getBytes();
-        String verifiedContentType = detectAllowedContentType(original, content);
+        String verifiedContentType;
+        try (InputStream validationStream = file.getInputStream()) {
+            verifiedContentType = detectAllowedContentType(original, validationStream);
+        }
         String safeName = ownerPrefix + UUID.randomUUID() + "-" + original.replaceAll("[^a-zA-Z0-9._-]", "_");
-        if (objectStorage.isPresent()) {
-            objectStorage.get().upload(safeName, content, verifiedContentType);
-        } else {
-            Files.write(storage.resolve(safeName), content, StandardOpenOption.CREATE_NEW);
+        try (InputStream content = file.getInputStream()) {
+            if (objectStorage.isPresent()) {
+                objectStorage.get().upload(safeName, content, file.getSize(), verifiedContentType);
+            } else {
+                Files.copy(content, storage.resolve(safeName));
+            }
         }
         return ResponseEntity.status(HttpStatus.CREATED).body(Map.of(
                 "url", "/api/v1/media/" + safeName,
@@ -64,7 +68,7 @@ public class MediaController {
     }
 
     @GetMapping("/{name:.+}")
-    public ResponseEntity<Resource> download(@PathVariable String name) throws IOException {
+    public ResponseEntity<StreamingResponseBody> download(@PathVariable String name) throws IOException {
         // Reads stay public for existing frontend media URLs; upload and delete require owner identity.
         if (objectStorage.isPresent()) {
             Optional<StoredObject> stored = objectStorage.get().download(name);
@@ -72,29 +76,41 @@ public class MediaController {
                 return ResponseEntity.notFound().build();
             }
             StoredObject object = stored.get();
+            StreamingResponseBody body = output -> {
+                try (InputStream input = object.content().getInputStream()) {
+                    input.transferTo(output);
+                }
+            };
             return ResponseEntity.ok()
                     .contentType(MediaType.parseMediaType(
-                            object.contentType() == null
+                            object.contentType() == null || object.contentType().isBlank()
                                     ? MediaType.APPLICATION_OCTET_STREAM_VALUE
                                     : object.contentType()))
+                    .contentLength(object.contentLength())
                     .header(HttpHeaders.CONTENT_DISPOSITION,
                             ContentDisposition.attachment().filename(name, StandardCharsets.UTF_8).build().toString())
                     .header("X-Content-Type-Options", "nosniff")
                     .header("Content-Security-Policy", "default-src 'none'; sandbox")
-                    .body(new org.springframework.core.io.ByteArrayResource(object.content()));
+                    .body(body);
         }
         Path file = storage.resolve(Paths.get(name).getFileName().toString()).normalize();
-        if (!file.startsWith(storage) || !Files.exists(file)) return ResponseEntity.notFound().build();
+        if (!file.startsWith(storage) || !Files.isRegularFile(file)) return ResponseEntity.notFound().build();
         String contentType = Files.probeContentType(file);
+        StreamingResponseBody body = output -> {
+            try (InputStream input = Files.newInputStream(file)) {
+                input.transferTo(output);
+            }
+        };
         return ResponseEntity.ok()
                 .contentType(MediaType.parseMediaType(contentType == null ? MediaType.APPLICATION_OCTET_STREAM_VALUE : contentType))
+                .contentLength(Files.size(file))
                 .header(HttpHeaders.CONTENT_DISPOSITION,
                         ContentDisposition.attachment()
                                 .filename(file.getFileName().toString(), StandardCharsets.UTF_8)
                                 .build().toString())
                 .header("X-Content-Type-Options", "nosniff")
                 .header("Content-Security-Policy", "default-src 'none'; sandbox")
-                .body(new UrlResource(file.toUri()));
+                .body(body);
     }
 
     @DeleteMapping("/{name:.+}")
@@ -129,30 +145,31 @@ public class MediaController {
         }
     }
 
-    private String detectAllowedContentType(String originalName, byte[] content) {
+    private String detectAllowedContentType(String originalName, InputStream content) throws IOException {
         String name = originalName.toLowerCase(Locale.ROOT);
-        if ((name.endsWith(".jpg") || name.endsWith(".jpeg")) && startsWith(content, 0xff, 0xd8, 0xff)) {
+        byte[] prefix = content.readNBytes(12);
+        if ((name.endsWith(".jpg") || name.endsWith(".jpeg")) && startsWith(prefix, 0xff, 0xd8, 0xff)) {
             return MediaType.IMAGE_JPEG_VALUE;
         }
-        if (name.endsWith(".png") && startsWith(content, 0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a)) {
+        if (name.endsWith(".png") && startsWith(prefix, 0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a)) {
             return MediaType.IMAGE_PNG_VALUE;
         }
-        if (name.endsWith(".webp") && asciiAt(content, 0, "RIFF") && asciiAt(content, 8, "WEBP")) {
+        if (name.endsWith(".webp") && asciiAt(prefix, 0, "RIFF") && asciiAt(prefix, 8, "WEBP")) {
             return "image/webp";
         }
-        if (name.endsWith(".mp4") && asciiAt(content, 4, "ftyp")) {
+        if (name.endsWith(".mp4") && asciiAt(prefix, 4, "ftyp")) {
             return "video/mp4";
         }
-        if (name.endsWith(".webm") && startsWith(content, 0x1a, 0x45, 0xdf, 0xa3)) {
+        if (name.endsWith(".webm") && startsWith(prefix, 0x1a, 0x45, 0xdf, 0xa3)) {
             return "video/webm";
         }
-        if (name.endsWith(".pdf") && asciiAt(content, 0, "%PDF-")) {
+        if (name.endsWith(".pdf") && asciiAt(prefix, 0, "%PDF-")) {
             return MediaType.APPLICATION_PDF_VALUE;
         }
-        if (name.endsWith(".txt") && !containsNul(content)) {
+        if (name.endsWith(".txt") && !containsNul(prefix) && !containsNul(content)) {
             return MediaType.TEXT_PLAIN_VALUE;
         }
-        if ((name.endsWith(".docx") || name.endsWith(".xlsx")) && startsWith(content, 0x50, 0x4b, 0x03, 0x04)) {
+        if ((name.endsWith(".docx") || name.endsWith(".xlsx")) && startsWith(prefix, 0x50, 0x4b, 0x03, 0x04)) {
             return MediaType.APPLICATION_OCTET_STREAM_VALUE;
         }
         throw new IllegalArgumentException("Unsupported or invalid file type");
@@ -175,7 +192,20 @@ public class MediaController {
     }
 
     private boolean containsNul(byte[] content) {
-        for (byte value : content) if (value == 0) return true;
+        for (byte value : content) {
+            if (value == 0) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    private boolean containsNul(InputStream content) throws IOException {
+        for (int value = content.read(); value != -1; value = content.read()) {
+            if (value == 0) {
+                return true;
+            }
+        }
         return false;
     }
 }

@@ -3,11 +3,16 @@ package com.example.recommendationservice.controller;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 import com.example.recommendationservice.storage.ObjectStorageService;
+import com.example.recommendationservice.storage.StoredObject;
 import org.springframework.mock.web.MockMultipartFile;
+import org.springframework.web.servlet.mvc.method.annotation.StreamingResponseBody;
 
+import java.io.ByteArrayInputStream;
+import java.io.ByteArrayOutputStream;
 import java.nio.file.Path;
 import java.util.Optional;
 
+import static org.junit.jupiter.api.Assertions.assertArrayEquals;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.mockito.Mockito.*;
@@ -52,7 +57,8 @@ class MediaControllerTest {
         assertEquals(false, url.startsWith("s3://"));
         verify(objectStorage).upload(
                 eq(url.substring("/api/v1/media/".length())),
-                any(byte[].class),
+                any(java.io.InputStream.class),
+                eq(8L),
                 eq("image/png"));
     }
 
@@ -86,5 +92,42 @@ class MediaControllerTest {
 
         assertEquals(204, response.getStatusCode().value());
         verify(objectStorage).delete(key);
+    }
+
+    @Test
+    void streamsS3DownloadWithoutChangingTheMediaHttpContract() throws Exception {
+        ObjectStorageService objectStorage = mock(ObjectStorageService.class);
+        MediaController controller = new MediaController(storage.toString(), Optional.of(objectStorage));
+        byte[] content = new byte[]{(byte) 0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a};
+        when(objectStorage.download("media.png")).thenReturn(Optional.of(new StoredObject(
+                () -> new ByteArrayInputStream(content),
+                "image/png",
+                content.length)));
+
+        var response = controller.download("media.png");
+        ByteArrayOutputStream output = new ByteArrayOutputStream();
+        StreamingResponseBody body = response.getBody();
+        body.writeTo(output);
+
+        assertEquals(200, response.getStatusCode().value());
+        assertEquals(content.length, response.getHeaders().getContentLength());
+        assertArrayEquals(content, output.toByteArray());
+    }
+
+    @Test
+    void streamsLocalMediaDownload() throws Exception {
+        MediaController controller = new MediaController(storage.toString());
+        byte[] content = new byte[]{(byte) 0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a};
+        MockMultipartFile file = new MockMultipartFile(
+                "file", "photo.png", "image/png", content);
+        String url = controller.upload("alice", file).getBody().get("url");
+        String name = url.substring("/api/v1/media/".length());
+
+        var response = controller.download(name);
+        ByteArrayOutputStream output = new ByteArrayOutputStream();
+        response.getBody().writeTo(output);
+
+        assertEquals(200, response.getStatusCode().value());
+        assertArrayEquals(content, output.toByteArray());
     }
 }

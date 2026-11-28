@@ -4,13 +4,15 @@ import org.springframework.beans.factory.annotation.Value;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
 import org.springframework.stereotype.Service;
 import software.amazon.awssdk.core.sync.RequestBody;
+import software.amazon.awssdk.core.exception.SdkException;
 import software.amazon.awssdk.services.s3.S3Client;
 import software.amazon.awssdk.services.s3.model.DeleteObjectRequest;
 import software.amazon.awssdk.services.s3.model.GetObjectRequest;
 import software.amazon.awssdk.services.s3.model.HeadObjectRequest;
-import software.amazon.awssdk.services.s3.model.NoSuchKeyException;
 import software.amazon.awssdk.services.s3.model.PutObjectRequest;
+import software.amazon.awssdk.services.s3.model.S3Exception;
 
+import java.io.InputStream;
 import java.util.Optional;
 
 @Service
@@ -27,15 +29,14 @@ public class S3ObjectStorageService implements ObjectStorageService {
     }
 
     @Override
-    public StoredObject upload(String objectKey, byte[] content, String contentType) {
+    public void upload(String objectKey, InputStream content, long contentLength, String contentType) {
         s3Client.putObject(
                 PutObjectRequest.builder()
                         .bucket(bucket)
                         .key(objectKey)
                         .contentType(contentType)
                         .build(),
-                RequestBody.fromBytes(content));
-        return new StoredObject(content, contentType, content.length);
+                RequestBody.fromInputStream(content, contentLength));
     }
 
     @Override
@@ -45,18 +46,19 @@ public class S3ObjectStorageService implements ObjectStorageService {
                     .bucket(bucket)
                     .key(objectKey)
                     .build());
-            try (var stream = s3Client.getObject(GetObjectRequest.builder()
-                    .bucket(bucket)
-                    .key(objectKey)
-                    .build())) {
-                return Optional.of(new StoredObject(
-                        stream.readAllBytes(),
-                        response.contentType(),
-                        response.contentLength()));
+            return Optional.of(new StoredObject(
+                    () -> s3Client.getObject(GetObjectRequest.builder()
+                            .bucket(bucket)
+                            .key(objectKey)
+                            .build()),
+                    response.contentType(),
+                    response.contentLength()));
+        } catch (S3Exception e) {
+            if (e.statusCode() == 404) {
+                return Optional.empty();
             }
-        } catch (NoSuchKeyException e) {
-            return Optional.empty();
-        } catch (Exception e) {
+            throw new IllegalStateException("Cannot download object: " + objectKey, e);
+        } catch (SdkException e) {
             throw new IllegalStateException("Cannot download object: " + objectKey, e);
         }
     }
