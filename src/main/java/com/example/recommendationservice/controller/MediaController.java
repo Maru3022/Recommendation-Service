@@ -12,15 +12,27 @@ import java.nio.file.*;
 import java.util.Map;
 import java.util.UUID;
 import java.util.Locale;
+import java.util.Optional;
+import com.example.recommendationservice.storage.ObjectStorageService;
+import com.example.recommendationservice.storage.StoredObject;
+import org.springframework.beans.factory.annotation.Autowired;
 
 @RestController
 @RequestMapping("/api/v1/media")
 public class MediaController {
     private final Path storage;
+    private final Optional<ObjectStorageService> objectStorage;
 
     public MediaController(@Value("${fitflow.media.storage:/data/uploads}") String storage) throws IOException {
+        this(storage, Optional.empty());
+    }
+
+    @Autowired
+    public MediaController(@Value("${fitflow.media.storage:/data/uploads}") String storage,
+                           Optional<ObjectStorageService> objectStorage) throws IOException {
         this.storage = Paths.get(storage).toAbsolutePath().normalize();
         Files.createDirectories(this.storage);
+        this.objectStorage = objectStorage;
     }
 
     @PostMapping(consumes = MediaType.MULTIPART_FORM_DATA_VALUE)
@@ -32,15 +44,36 @@ public class MediaController {
         byte[] content = file.getBytes();
         String verifiedContentType = detectAllowedContentType(original, content);
         String safeName = UUID.randomUUID() + "-" + original.replaceAll("[^a-zA-Z0-9._-]", "_");
-        Files.write(storage.resolve(safeName), content, StandardOpenOption.CREATE_NEW);
+        if (objectStorage.isPresent()) {
+            objectStorage.get().upload(safeName, content, verifiedContentType);
+        } else {
+            Files.write(storage.resolve(safeName), content, StandardOpenOption.CREATE_NEW);
+        }
         return ResponseEntity.status(HttpStatus.CREATED).body(Map.of(
-                "url", "/api/v1/media/" + safeName,
+                "url", objectStorage.isPresent() ? "s3://" + safeName : "/api/v1/media/" + safeName,
                 "name", original,
                 "contentType", verifiedContentType));
     }
 
     @GetMapping("/{name:.+}")
     public ResponseEntity<Resource> download(@PathVariable String name) throws IOException {
+        if (objectStorage.isPresent()) {
+            Optional<StoredObject> stored = objectStorage.get().download(name);
+            if (stored.isEmpty()) {
+                return ResponseEntity.notFound().build();
+            }
+            StoredObject object = stored.get();
+            return ResponseEntity.ok()
+                    .contentType(MediaType.parseMediaType(
+                            object.contentType() == null
+                                    ? MediaType.APPLICATION_OCTET_STREAM_VALUE
+                                    : object.contentType()))
+                    .header(HttpHeaders.CONTENT_DISPOSITION,
+                            "attachment; filename=\"" + name + "\"")
+                    .header("X-Content-Type-Options", "nosniff")
+                    .header("Content-Security-Policy", "default-src 'none'; sandbox")
+                    .body(new org.springframework.core.io.ByteArrayResource(object.content()));
+        }
         Path file = storage.resolve(Paths.get(name).getFileName().toString()).normalize();
         if (!file.startsWith(storage) || !Files.exists(file)) return ResponseEntity.notFound().build();
         String contentType = Files.probeContentType(file);
@@ -50,6 +83,20 @@ public class MediaController {
                 .header("X-Content-Type-Options", "nosniff")
                 .header("Content-Security-Policy", "default-src 'none'; sandbox")
                 .body(new UrlResource(file.toUri()));
+    }
+
+    @DeleteMapping("/{name:.+}")
+    public ResponseEntity<Void> delete(@PathVariable String name) throws IOException {
+        if (objectStorage.isPresent()) {
+            objectStorage.get().delete(name);
+            return ResponseEntity.noContent().build();
+        }
+        Path file = storage.resolve(Paths.get(name).getFileName().toString()).normalize();
+        if (!file.startsWith(storage)) {
+            return ResponseEntity.badRequest().build();
+        }
+        Files.deleteIfExists(file);
+        return ResponseEntity.noContent().build();
     }
 
     private String detectAllowedContentType(String originalName, byte[] content) {

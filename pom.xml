@@ -20,6 +20,7 @@
         <dependency-check.version>9.0.7</dependency-check.version>
         <!-- Allows disabling dependency-check in environments without NVD access -->
         <dependency-check.skip>false</dependency-check.skip>
+        <aws.sdk.version>2.46.7</aws.sdk.version>
     </properties>
 
     <repositories>
@@ -34,6 +35,11 @@
     </repositories>
 
     <dependencies>
+        <dependency>
+            <groupId>software.amazon.awssdk</groupId>
+            <artifactId>s3</artifactId>
+            <version>${aws.sdk.version}</version>
+        </dependency>
         <dependency>
             <groupId>org.springframework.ai</groupId>
             <artifactId>spring-ai-openai-spring-boot-starter</artifactId>
