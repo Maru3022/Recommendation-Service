@@ -3,6 +3,7 @@ package com.example.recommendationservice.config;
 import com.example.recommendationservice.dto.PostActionEvent;
 import com.example.recommendationservice.dto.PostCreatedEvent;
 import com.example.recommendationservice.dto.TrainingCreatedEvent;
+import io.micrometer.observation.ObservationRegistry;
 import org.apache.kafka.clients.admin.NewTopic;
 import org.apache.kafka.clients.consumer.ConsumerConfig;
 import org.apache.kafka.common.serialization.StringDeserializer;
@@ -14,6 +15,7 @@ import org.springframework.kafka.config.ConcurrentKafkaListenerContainerFactory;
 import org.springframework.kafka.config.TopicBuilder;
 import org.springframework.kafka.core.ConsumerFactory;
 import org.springframework.kafka.core.DefaultKafkaConsumerFactory;
+import org.springframework.kafka.listener.ContainerProperties;
 import org.springframework.kafka.support.serializer.ErrorHandlingDeserializer;
 import org.springframework.kafka.support.serializer.JsonDeserializer;
 
@@ -50,10 +52,12 @@ public class KafkaConfig {
     }
 
     @Bean
-    public ConcurrentKafkaListenerContainerFactory<String, PostCreatedEvent> postCreatedKafkaListenerContainerFactory() {
+    public ConcurrentKafkaListenerContainerFactory<String, PostCreatedEvent> postCreatedKafkaListenerContainerFactory(
+            ObservationRegistry observationRegistry) {
         ConcurrentKafkaListenerContainerFactory<String, PostCreatedEvent> factory =
                 new ConcurrentKafkaListenerContainerFactory<>();
         factory.setConsumerFactory(postCreatedConsumerFactory());
+        configureObservation(factory, observationRegistry);
         return factory;
     }
 
@@ -67,10 +71,12 @@ public class KafkaConfig {
     }
 
     @Bean
-    public ConcurrentKafkaListenerContainerFactory<String, PostActionEvent> postActionKafkaListenerContainerFactory() {
+    public ConcurrentKafkaListenerContainerFactory<String, PostActionEvent> postActionKafkaListenerContainerFactory(
+            ObservationRegistry observationRegistry) {
         ConcurrentKafkaListenerContainerFactory<String, PostActionEvent> factory =
                 new ConcurrentKafkaListenerContainerFactory<>();
         factory.setConsumerFactory(postActionConsumerFactory());
+        configureObservation(factory, observationRegistry);
         return factory;
     }
 
@@ -81,11 +87,21 @@ public class KafkaConfig {
     }
 
     @Bean
-    public ConcurrentKafkaListenerContainerFactory<String, TrainingCreatedEvent> trainingCreatedKafkaListenerContainerFactory() {
+    public ConcurrentKafkaListenerContainerFactory<String, TrainingCreatedEvent> trainingCreatedKafkaListenerContainerFactory(
+            ObservationRegistry observationRegistry) {
         ConcurrentKafkaListenerContainerFactory<String, TrainingCreatedEvent> factory =
                 new ConcurrentKafkaListenerContainerFactory<>();
         factory.setConsumerFactory(trainingCreatedConsumerFactory());
+        configureObservation(factory, observationRegistry);
         return factory;
+    }
+
+    private void configureObservation(
+            ConcurrentKafkaListenerContainerFactory<?, ?> factory,
+            ObservationRegistry observationRegistry) {
+        ContainerProperties properties = factory.getContainerProperties();
+        properties.setObservationEnabled(true);
+        properties.setObservationRegistry(observationRegistry);
     }
 
     private Map<String, Object> consumerProps() {
