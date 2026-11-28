@@ -139,6 +139,15 @@ jobs:
             fi
             docker run --rm \
               -v /var/run/docker.sock:/var/run/docker.sock \
+              -v "$RUNNER_TEMP/trivy-cache:/root/.cache/" \
+              aquasec/trivy:0.69.2 image \
+                --image-src docker \
+                --scanners vuln \
+                --severity CRITICAL,HIGH \
+                --format table \
+                "$image" || status=1
+            docker run --rm \
+              -v /var/run/docker.sock:/var/run/docker.sock \
               -v "$GITHUB_WORKSPACE:/repo" \
               -v "$RUNNER_TEMP/trivy-cache:/root/.cache/" \
               aquasec/trivy:0.69.2 image \

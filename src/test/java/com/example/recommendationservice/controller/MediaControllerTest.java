@@ -15,6 +15,7 @@ import java.util.Optional;
 import static org.junit.jupiter.api.Assertions.assertArrayEquals;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertThrows;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.Mockito.*;
 
 class MediaControllerTest {
@@ -129,5 +130,19 @@ class MediaControllerTest {
 
         assertEquals(200, response.getStatusCode().value());
         assertArrayEquals(content, output.toByteArray());
+    }
+
+    @Test
+    void stripsPathComponentsFromClientSuppliedUploadFilename() throws Exception {
+        MediaController controller = new MediaController(storage.toString());
+        byte[] content = new byte[]{(byte) 0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a};
+        MockMultipartFile file = new MockMultipartFile(
+                "file", "../../secret.png", "image/png", content);
+
+        String url = controller.upload("alice", file).getBody().get("url");
+        String storedName = url.substring("/api/v1/media/".length());
+
+        assertTrue(storedName.endsWith("-secret.png"));
+        assertTrue(java.nio.file.Files.isRegularFile(storage.resolve(storedName)));
     }
 }

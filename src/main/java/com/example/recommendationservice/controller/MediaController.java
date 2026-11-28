@@ -48,12 +48,12 @@ public class MediaController {
             throw new IllegalArgumentException("File must be non-empty and no larger than 25 MB");
         }
         String ownerPrefix = ownerPrefix(userId);
-        String original = file.getOriginalFilename() == null ? "file" : Paths.get(file.getOriginalFilename()).getFileName().toString();
+        String original = safeOriginalFilename(file.getOriginalFilename());
         String verifiedContentType;
         try (InputStream validationStream = file.getInputStream()) {
             verifiedContentType = detectAllowedContentType(original, validationStream);
         }
-        String safeName = ownerPrefix + UUID.randomUUID() + "-" + original.replaceAll("[^a-zA-Z0-9._-]", "_");
+        String safeName = ownerPrefix + UUID.randomUUID() + "-" + original;
         try (InputStream content = file.getInputStream()) {
             if (objectStorage.isPresent()) {
                 objectStorage.get().upload(safeName, content, file.getSize(), verifiedContentType);
@@ -143,6 +143,18 @@ public class MediaController {
         } catch (NoSuchAlgorithmException e) {
             throw new IllegalStateException("SHA-256 is unavailable", e);
         }
+    }
+
+    private String safeOriginalFilename(String suppliedName) {
+        if (suppliedName == null || suppliedName.isBlank()) {
+            return "file";
+        }
+        String normalizedSeparators = suppliedName.replace('\\', '/');
+        String leafName = normalizedSeparators.substring(normalizedSeparators.lastIndexOf('/') + 1);
+        String safeName = leafName.replaceAll("[^a-zA-Z0-9._-]", "_");
+        return safeName.isBlank() || ".".equals(safeName) || "..".equals(safeName)
+                ? "file"
+                : safeName;
     }
 
     private String detectAllowedContentType(String originalName, InputStream content) throws IOException {
