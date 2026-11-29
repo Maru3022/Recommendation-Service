@@ -1,12 +1,15 @@
 package com.example.recommendationservice.storage;
 
+import com.example.recommendationservice.controller.MediaController;
 import org.junit.jupiter.api.AfterAll;
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.Test;
-import org.testcontainers.containers.localstack.LocalStackContainer;
+import org.springframework.mock.web.MockMultipartFile;
+import org.testcontainers.containers.GenericContainer;
 import org.testcontainers.junit.jupiter.Container;
 import org.testcontainers.junit.jupiter.Testcontainers;
 import org.testcontainers.utility.DockerImageName;
+import org.testcontainers.containers.wait.strategy.Wait;
 import software.amazon.awssdk.auth.credentials.AwsBasicCredentials;
 import software.amazon.awssdk.auth.credentials.StaticCredentialsProvider;
 import software.amazon.awssdk.regions.Region;
@@ -16,23 +19,31 @@ import software.amazon.awssdk.services.s3.model.CreateBucketRequest;
 
 import java.io.ByteArrayInputStream;
 import java.io.InputStream;
+import java.time.Duration;
+import java.net.URI;
 import java.util.Optional;
+import java.util.UUID;
 
 import static org.junit.jupiter.api.Assertions.assertArrayEquals;
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertNotEquals;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 @Testcontainers
 class S3ObjectStorageServiceIT {
 
     private static final String BUCKET = "fitflow-media-integration-test";
+    private static final String ACCESS_KEY = "fitflow-test-access";
+    private static final String SECRET_KEY = "fitflow-test-secret";
 
     @Container
-    private static final LocalStackContainer LOCALSTACK = new LocalStackContainer(
+    private static final GenericContainer<?> SEAWEEDFS = new GenericContainer<>(
             DockerImageName.parse(
-                    "localstack/localstack:4.14.0@sha256:3ebc37595918b8accb852f8048fef2aff047d465167edd655528065b07bc364a")
-                    .asCompatibleSubstituteFor("localstack/localstack"))
-            .withServices(LocalStackContainer.Service.S3);
+                    "chrislusf/seaweedfs:4.55@sha256:7ca46aeae2f223b37e5d91593c17ab37738eec6df6ab69b48a0487f7643342b9"))
+            .withEnv("AWS_ACCESS_KEY_ID", ACCESS_KEY)
+            .withEnv("AWS_SECRET_ACCESS_KEY", SECRET_KEY)
+            .withExposedPorts(8333)
+            .waitingFor(Wait.forListeningPort().withStartupTimeout(Duration.ofMinutes(3)));
 
     private static S3Client s3Client;
     private static S3ObjectStorageService storage;
@@ -40,12 +51,11 @@ class S3ObjectStorageServiceIT {
     @BeforeAll
     static void createBucket() {
         s3Client = S3Client.builder()
-                .endpointOverride(LOCALSTACK.getEndpointOverride(LocalStackContainer.Service.S3))
+                .endpointOverride(URI.create(
+                        "http://" + SEAWEEDFS.getHost() + ":" + SEAWEEDFS.getMappedPort(8333)))
                 .credentialsProvider(StaticCredentialsProvider.create(
-                        AwsBasicCredentials.create(
-                                LOCALSTACK.getAccessKey(),
-                                LOCALSTACK.getSecretKey())))
-                .region(Region.of(LOCALSTACK.getRegion()))
+                        AwsBasicCredentials.create(ACCESS_KEY, SECRET_KEY)))
+                .region(Region.US_EAST_1)
                 .serviceConfiguration(S3Configuration.builder()
                         .pathStyleAccessEnabled(true)
                         .build())
@@ -62,7 +72,7 @@ class S3ObjectStorageServiceIT {
     }
 
     @Test
-    void streamsUploadDownloadAndDeleteAgainstS3CompatibleServer() throws Exception {
+    void streamsUploadDownloadAndDeleteAgainstSeaweedFsS3CompatibleServer() throws Exception {
         String key = "integration/streamed-media.txt";
         byte[] expected = "FitFlow S3 streaming integration".getBytes(java.nio.charset.StandardCharsets.UTF_8);
         storage.upload(key, new ByteArrayInputStream(expected), expected.length, "text/plain");
@@ -77,5 +87,47 @@ class S3ObjectStorageServiceIT {
 
         storage.delete(key);
         assertTrue(storage.download(key).isEmpty());
+    }
+
+    @Test
+    void repeatedPutAndDeleteRequestsAreSafeForTheSameObjectKey() throws Exception {
+        String key = "integration/retry-" + UUID.randomUUID() + ".txt";
+        byte[] first = "first attempt".getBytes(java.nio.charset.StandardCharsets.UTF_8);
+        byte[] retry = "retried request".getBytes(java.nio.charset.StandardCharsets.UTF_8);
+
+        storage.upload(key, new ByteArrayInputStream(first), first.length, "text/plain");
+        storage.upload(key, new ByteArrayInputStream(retry), retry.length, "text/plain");
+
+        StoredObject downloaded = storage.download(key).orElseThrow();
+        try (InputStream input = downloaded.content().getInputStream()) {
+            assertArrayEquals(retry, input.readAllBytes());
+        }
+
+        storage.delete(key);
+        storage.delete(key);
+        assertTrue(storage.download(key).isEmpty());
+    }
+
+    @Test
+    void mediaKeysAreOwnerScopedAndAnotherOwnerCannotDeleteThem() throws Exception {
+        MediaController media = new MediaController(
+                System.getProperty("java.io.tmpdir"),
+                Optional.of(storage));
+        byte[] png = new byte[]{(byte) 0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a};
+        MockMultipartFile file = new MockMultipartFile("file", "avatar.png", "image/png", png);
+
+        String aliceKey = media.upload("alice", file).getBody().get("url")
+                .substring("/api/v1/media/".length());
+        String bobKey = media.upload("bob", file).getBody().get("url")
+                .substring("/api/v1/media/".length());
+
+        assertTrue(aliceKey.startsWith("u-"));
+        assertTrue(bobKey.startsWith("u-"));
+        assertNotEquals(aliceKey, bobKey);
+        assertEquals(404, media.delete("bob", aliceKey).getStatusCode().value());
+        assertTrue(storage.download(aliceKey).isPresent());
+        assertEquals(204, media.delete("alice", aliceKey).getStatusCode().value());
+        assertTrue(storage.download(aliceKey).isEmpty());
+        assertTrue(storage.download(bobKey).isPresent());
     }
 }
