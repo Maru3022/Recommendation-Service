@@ -11,9 +11,23 @@ import software.amazon.awssdk.services.s3.model.GetObjectRequest;
 import software.amazon.awssdk.services.s3.model.HeadObjectRequest;
 import software.amazon.awssdk.services.s3.model.PutObjectRequest;
 import software.amazon.awssdk.services.s3.model.S3Exception;
+import software.amazon.awssdk.services.s3.model.BucketLifecycleConfiguration;
+import software.amazon.awssdk.services.s3.model.LifecycleRule;
+import software.amazon.awssdk.services.s3.model.LifecycleRuleFilter;
+import software.amazon.awssdk.services.s3.model.PutBucketLifecycleConfigurationRequest;
+import software.amazon.awssdk.services.s3.model.ExpirationStatus;
+import software.amazon.awssdk.services.s3.presigner.S3Presigner;
+import software.amazon.awssdk.services.s3.presigner.model.GetObjectPresignRequest;
+import software.amazon.awssdk.services.s3.presigner.model.PresignedGetObjectRequest;
+import software.amazon.awssdk.auth.credentials.StaticCredentialsProvider;
+import software.amazon.awssdk.auth.credentials.AwsBasicCredentials;
+import software.amazon.awssdk.regions.Region;
+import software.amazon.awssdk.services.s3.S3Configuration;
 
 import java.io.InputStream;
 import java.util.Optional;
+import java.time.Duration;
+import java.net.URI;
 
 @Service
 @ConditionalOnProperty(name = "fitflow.storage.type", havingValue = "s3")
@@ -69,5 +83,47 @@ public class S3ObjectStorageService implements ObjectStorageService {
                 .bucket(bucket)
                 .key(objectKey)
                 .build());
+    }
+
+    public void applyLifecycle(int expireAfterDays) {
+        s3Client.putBucketLifecycleConfiguration(
+                PutBucketLifecycleConfigurationRequest.builder()
+                        .bucket(bucket)
+                        .lifecycleConfiguration(BucketLifecycleConfiguration.builder()
+                                .rules(LifecycleRule.builder()
+                                        .id("fitflow-media-expiration")
+                                        .status(ExpirationStatus.ENABLED)
+                                        .filter(LifecycleRuleFilter.builder()
+                                                .prefix("u-")
+                                                .build())
+                                        .expiration(expiration -> expiration.days(expireAfterDays))
+                                        .build())
+                                .build())
+                        .build());
+    }
+
+    public Optional<String> presignDownload(String objectKey, Duration ttl,
+                                             URI endpoint, String accessKey, String secretKey) {
+        try (S3Presigner presigner = S3Presigner.builder()
+                .endpointOverride(endpoint)
+                .region(Region.US_EAST_1)
+                .credentialsProvider(StaticCredentialsProvider.create(
+                        AwsBasicCredentials.create(accessKey, secretKey)))
+                .serviceConfiguration(S3Configuration.builder()
+                        .pathStyleAccessEnabled(true)
+                        .build())
+                .build()) {
+            PresignedGetObjectRequest presigned = presigner.presignGetObject(
+                    GetObjectPresignRequest.builder()
+                            .signatureDuration(ttl)
+                            .getObjectRequest(GetObjectRequest.builder()
+                                    .bucket(bucket)
+                                    .key(objectKey)
+                                    .build())
+                            .build());
+            return Optional.of(presigned.url().toString());
+        } catch (Exception e) {
+            return Optional.empty();
+        }
     }
 }

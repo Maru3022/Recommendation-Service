@@ -28,6 +28,7 @@ import static org.junit.jupiter.api.Assertions.assertArrayEquals;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNotEquals;
 import static org.junit.jupiter.api.Assertions.assertTrue;
+import software.amazon.awssdk.services.s3.model.GetBucketLifecycleConfigurationRequest;
 
 @Testcontainers
 class S3ObjectStorageServiceIT {
@@ -39,7 +40,9 @@ class S3ObjectStorageServiceIT {
     @Container
     private static final GenericContainer<?> SEAWEEDFS = new GenericContainer<>(
             DockerImageName.parse(
-                    "chrislusf/seaweedfs:4.55@sha256:7ca46aeae2f223b37e5d91593c17ab37738eec6df6ab69b48a0487f7643342b9"))
+                    System.getProperty("fitflow.s3.test.image",
+                            System.getenv().getOrDefault("FITFLOW_S3_TEST_IMAGE",
+                                    "recommendation-seaweedfs:security-test"))))
             .withEnv("AWS_ACCESS_KEY_ID", ACCESS_KEY)
             .withEnv("AWS_SECRET_ACCESS_KEY", SECRET_KEY)
             .withExposedPorts(8333)
@@ -129,5 +132,26 @@ class S3ObjectStorageServiceIT {
         assertEquals(204, media.delete("alice", aliceKey).getStatusCode().value());
         assertTrue(storage.download(aliceKey).isEmpty());
         assertTrue(storage.download(bobKey).isPresent());
+    }
+
+    @Test
+    void lifecycleAndPresignedDownloadAreAvailable() {
+        String key = "integration/presigned.txt";
+        byte[] content = "presigned".getBytes(java.nio.charset.StandardCharsets.UTF_8);
+        storage.upload(key, new ByteArrayInputStream(content), content.length, "text/plain");
+
+        storage.applyLifecycle(30);
+        var lifecycle = s3Client.getBucketLifecycleConfiguration(
+                GetBucketLifecycleConfigurationRequest.builder().bucket(BUCKET).build());
+        assertTrue(lifecycle.rules().stream()
+                .anyMatch(rule -> rule.id().equals("fitflow-media-expiration")));
+
+        URI endpoint = URI.create(
+                "http://" + SEAWEEDFS.getHost() + ":" + SEAWEEDFS.getMappedPort(8333));
+        Optional<String> presigned = storage.presignDownload(
+                key, Duration.ofMinutes(10), endpoint, ACCESS_KEY, SECRET_KEY);
+        assertTrue(presigned.isPresent());
+        assertTrue(presigned.orElseThrow().contains(BUCKET));
+        assertTrue(presigned.orElseThrow().contains(key));
     }
 }

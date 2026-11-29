@@ -69,7 +69,11 @@ jobs:
           java-version: ${{ env.JAVA_VERSION }}
           cache: maven
       - name: Verify unit and integration tests
-        run: mvn -B -ntp clean verify -Pintegration-tests
+        env:
+          FITFLOW_S3_TEST_IMAGE: recommendation-seaweedfs:test
+        run: |
+          docker build --file Dockerfile.seaweedfs --tag "$FITFLOW_S3_TEST_IMAGE" .
+          mvn -B -ntp clean verify -Pintegration-tests
       - name: Install kubectl
         shell: bash
         run: |
@@ -121,9 +125,11 @@ jobs:
           FRONTEND_IMAGE: recommendation-frontend:scan-${{ github.sha }}
           BACKEND_BUILDER_IMAGE: recommendation-service:builder-scan-${{ github.sha }}
           FRONTEND_BUILDER_IMAGE: recommendation-frontend:builder-scan-${{ github.sha }}
+          S3_COMPAT_IMAGE: recommendation-seaweedfs:scan-${{ github.sha }}
         run: |
           docker build --tag "$BACKEND_IMAGE" .
           docker build --tag "$FRONTEND_IMAGE" ./frontend
+          docker build --file Dockerfile.seaweedfs --tag "$S3_COMPAT_IMAGE" .
           docker build --target build --tag "$BACKEND_BUILDER_IMAGE" .
           docker build --target build --tag "$FRONTEND_BUILDER_IMAGE" ./frontend
       - name: Scan builder, application, and SeaweedFS images
@@ -133,7 +139,7 @@ jobs:
           FRONTEND_IMAGE: recommendation-frontend:scan-${{ github.sha }}
           BACKEND_BUILDER_IMAGE: recommendation-service:builder-scan-${{ github.sha }}
           FRONTEND_BUILDER_IMAGE: recommendation-frontend:builder-scan-${{ github.sha }}
-          S3_COMPAT_IMAGE: chrislusf/seaweedfs:4.55@sha256:7ca46aeae2f223b37e5d91593c17ab37738eec6df6ab69b48a0487f7643342b9
+          S3_COMPAT_IMAGE: recommendation-seaweedfs:scan-${{ github.sha }}
         run: |
           mkdir -p "$RUNNER_TEMP/trivy-cache"
           status=0
@@ -166,7 +172,6 @@ jobs:
                 --output "/repo/trivy-${target}-image.sarif" \
                 "$image" || status=1
           done
-          docker pull "$S3_COMPAT_IMAGE"
           docker run --rm \
             -v /var/run/docker.sock:/var/run/docker.sock \
             -v "$RUNNER_TEMP/trivy-cache:/root/.cache/" \
