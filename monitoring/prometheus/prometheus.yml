@@ -16,7 +16,7 @@ scrape_configs:
     metrics_path: /actuator/prometheus
     static_configs:
       - targets:
-          - recommendation-service:8026
+          - fitflow-local-recommendation-service-1:8026
 
   - job_name: prometheus
     static_configs:
