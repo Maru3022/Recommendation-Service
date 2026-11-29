@@ -32,7 +32,7 @@
         <h2.version>2.4.240</h2.version>
         <dom4j.version>2.2.0</dom4j.version>
         <commons-compress.version>1.28.0</commons-compress.version>
-        <httpcore5.version>5.5.1</httpcore5.version>
+        <httpcore5.version>5.4.4</httpcore5.version>
     </properties>
 
     <repositories>
