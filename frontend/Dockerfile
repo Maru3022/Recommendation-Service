@@ -5,9 +5,9 @@ RUN npm ci --no-audit --no-fund
 COPY . .
 ARG VITE_API_URL=/
 ENV VITE_API_URL=${VITE_API_URL}
-RUN npm run build
+RUN npm run build && rm -rf /root/.npm /usr/local/lib/node_modules/npm
 
-FROM nginx:1.30.8-alpine3.24@sha256:0616b208d25086f7a903e993626c56193787307fec4423bf7d3ce77194d2b1c5
+FROM nginx:1.31-alpine3.24@sha256:7fc0fb4af7bf006aeb31aea88069976060f8f0a0a86b667126742cc17f4e31ae
 COPY nginx-main.conf /etc/nginx/nginx.conf
 COPY nginx.conf /etc/nginx/conf.d/default.conf
 COPY --from=build /app/build /usr/share/nginx/html
