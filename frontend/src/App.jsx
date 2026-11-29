@@ -2,7 +2,7 @@ import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import { Activity, Beef, CalendarDays, Camera, Dumbbell, Flame, Info, LayoutDashboard, LogOut, Paperclip, Plus, RefreshCw, Salad, Sparkles, UserRound, Users } from 'lucide-react';
 import { FitFlowApi, getStoredAuth, storeAuth } from './services/ApiClient';
 import FeedService from './services/FeedService';
-import PostCard from './components/PostCard';
+import PostCard from './components/PostCard.jsx';
 import './profile.css';
 
 const today = () => new Date().toISOString().slice(0, 10);
