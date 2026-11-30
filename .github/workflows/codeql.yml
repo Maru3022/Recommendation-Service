@@ -82,7 +82,17 @@ jobs:
       - name: Scan IaC misconfigurations
         run: docker run --rm -v "$TRIVY_SCAN_ROOT:/scan" -v "${{ github.workspace }}:/workspace" aquasec/trivy:0.72.0 fs --scanners misconfig --severity CRITICAL,HIGH --exit-code 1 --format sarif --output /workspace/trivy-results.sarif /scan
       - name: Upload Trivy SARIF
-        if: always()
+        if: always() && hashFiles('trivy-results.sarif') != ''
+        timeout-minutes: 3
+        continue-on-error: true
         uses: github/codeql-action/upload-sarif@915412ff23e8b7659517e607487dbeae018f2934 # v4
         with:
           sarif_file: trivy-results.sarif
+          category: trivy-iac-misconfigurations
+      - name: Archive Trivy SARIF
+        if: always() && hashFiles('trivy-results.sarif') != ''
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: trivy-iac-results-${{ github.run_id }}
+          path: trivy-results.sarif
+          retention-days: 7
