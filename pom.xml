@@ -35,7 +35,7 @@
         <httpcore5.version>5.4.4</httpcore5.version>
         <!-- Security: pin transitive dependencies to avoid CVEs -->
         <bouncycastle.version>1.80.2</bouncycastle.version>
-        <jackson.version>2.18.8</jackson.version>
+        <jackson.version>2.23.0</jackson.version>
     </properties>
 
     <repositories>
