@@ -8,11 +8,14 @@ RUN mvn -B -ntp dependency:go-offline
 COPY src/ src/
 RUN mvn -B -ntp clean package -DskipTests
 
-FROM eclipse-temurin:21-jre-alpine-3.24@sha256:5d7689f47d670aca766b9503a70bccc2d73b4eb9221ae8f714ae958313c4ce70
-RUN apk upgrade --no-cache
+FROM eclipse-temurin:21-jre-alpine@sha256:99ce74deee96a3f5108b07e67f02b44e1d3e13a4b32c87369a8b510c9e21f385
+RUN apk upgrade --no-cache && \
+    addgroup -S spring && adduser -S spring -G spring
 WORKDIR /app
-RUN addgroup -S spring && adduser -S spring -G spring
 COPY --from=build /app/target/*-exec.jar app.jar
 RUN chown spring:spring /app/app.jar
 USER spring
+EXPOSE 8026
+HEALTHCHECK --interval=30s --timeout=5s --start-period=40s --retries=3 \
+  CMD wget --no-verbose --tries=1 --spider http://localhost:8026/actuator/health || exit 1
 ENTRYPOINT ["java", "-jar", "/app/app.jar"]
