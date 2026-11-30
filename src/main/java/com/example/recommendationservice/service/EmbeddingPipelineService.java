@@ -86,7 +86,9 @@ public class EmbeddingPipelineService {
                 })
                 .collect(Collectors.toList());
 
-        List<PostDoc> saved = postSearchRepository.saveAll(enriched);
+        Iterable<PostDoc> savedIterable = postSearchRepository.saveAll(enriched);
+        List<PostDoc> saved = new java.util.ArrayList<>();
+        savedIterable.forEach(saved::add);
         log.info("Batch ingested {} posts", saved.size());
         return saved;
     }
