@@ -33,6 +33,9 @@
         <dom4j.version>2.2.0</dom4j.version>
         <commons-compress.version>1.28.0</commons-compress.version>
         <httpcore5.version>5.4.4</httpcore5.version>
+        <!-- Security: pin transitive dependencies to avoid CVEs -->
+        <bouncycastle.version>1.80.2</bouncycastle.version>
+        <jackson.version>2.18.8</jackson.version>
     </properties>
 
     <repositories>
@@ -214,6 +217,16 @@
                     <type>pom</type>
                     <scope>import</scope>
                 </dependency>
+            <dependency>
+                <groupId>org.bouncycastle</groupId>
+                <artifactId>bcpkix-jdk18on</artifactId>
+                <version>${bouncycastle.version}</version>
+            </dependency>
+            <dependency>
+                <groupId>org.bouncycastle</groupId>
+                <artifactId>bcprov-jdk18on</artifactId>
+                <version>${bouncycastle.version}</version>
+            </dependency>
         </dependencies>
     </dependencyManagement>
 
