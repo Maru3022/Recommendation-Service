@@ -1,6 +1,7 @@
 package com.example.recommendationservice.service;
 
 import com.example.recommendationservice.dto.PostSummaryDto;
+import com.example.recommendationservice.dto.RecommendationResponse;
 import com.example.recommendationservice.model.PostDoc;
 import com.example.recommendationservice.model.UserProfile;
 import com.example.recommendationservice.repository.UserProfileRepository;
