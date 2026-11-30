@@ -8,11 +8,12 @@ import org.springframework.ai.embedding.EmbeddingModel;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.data.elasticsearch.client.elc.ElasticsearchTemplate;
 import org.springframework.data.elasticsearch.core.IndexOperations;
-import org.springframework.data.elasticsearch.core.index.PutMappingRequest;
+import org.springframework.data.elasticsearch.core.document.Document;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
 import java.util.List;
+import java.util.Map;
 import java.util.Optional;
 import java.util.stream.Collectors;
 
@@ -139,12 +140,14 @@ public class EmbeddingPipelineService {
                 indexOps.create();
 
                 // Ensure the embedding field has the correct dense_vector mapping
-                PutMappingRequest mapping = PutMappingRequest.builder()
-                        .withProperty(p -> p.name("embedding")
-                                .type("dense_vector")
-                                .dims(embeddingDims)
-                                .similarity("cosine"))
-                        .build();
+                Document mapping = Document.create();
+                mapping.put("properties", Map.of(
+                        "embedding", Map.of(
+                                "type", "dense_vector",
+                                "dims", embeddingDims,
+                                "similarity", "cosine"
+                        )
+                ));
                 indexOps.putMapping(mapping);
                 log.info("Elasticsearch index mapping configured (dims={}, sim=cosine)", embeddingDims);
             }
