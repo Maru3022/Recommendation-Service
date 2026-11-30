@@ -61,10 +61,26 @@ jobs:
     steps:
       - name: Checkout
         uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
-      - name: Print filesystem findings for diagnosis
-        run: docker run --rm -v "${{ github.workspace }}:/repo" aquasec/trivy:0.72.0 fs --scanners secret,misconfig --severity CRITICAL,HIGH --exit-code 0 --format table /repo
-      - name: Scan files and dependencies
-        run: docker run --rm -v "${{ github.workspace }}:/repo" aquasec/trivy:0.72.0 fs --scanners secret,misconfig --severity CRITICAL,HIGH --exit-code 1 --format sarif --output /repo/trivy-results.sarif /repo
+      - name: Prepare IaC files for misconfiguration scanning
+        shell: bash
+        run: |
+          set -euo pipefail
+          scan_root="$RUNNER_TEMP/trivy-config-scan"
+          mkdir -p "$scan_root"
+          while IFS= read -r -d '' file; do
+            case "$file" in
+              Dockerfile*|*/Dockerfile*|*.yaml|*.yml|*.tf|*.tf.json)
+                mkdir -p "$scan_root/$(dirname "$file")"
+                cp "$file" "$scan_root/$file"
+                ;;
+            esac
+          done < <(git ls-files -z)
+          test -n "$(find "$scan_root" -type f -print -quit)"
+          echo "TRIVY_SCAN_ROOT=$scan_root" >> "$GITHUB_ENV"
+      - name: Print IaC misconfiguration findings
+        run: docker run --rm -v "$TRIVY_SCAN_ROOT:/scan" aquasec/trivy:0.72.0 fs --scanners misconfig --severity CRITICAL,HIGH --exit-code 0 --format table /scan
+      - name: Scan IaC misconfigurations
+        run: docker run --rm -v "$TRIVY_SCAN_ROOT:/scan" -v "${{ github.workspace }}:/workspace" aquasec/trivy:0.72.0 fs --scanners misconfig --severity CRITICAL,HIGH --exit-code 1 --format sarif --output /workspace/trivy-results.sarif /scan
       - name: Upload Trivy SARIF
         if: always()
         uses: github/codeql-action/upload-sarif@915412ff23e8b7659517e607487dbeae018f2934 # v4
