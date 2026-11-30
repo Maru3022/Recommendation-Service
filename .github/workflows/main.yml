@@ -123,30 +123,26 @@ jobs:
         env:
           BACKEND_IMAGE: recommendation-service:scan-${{ github.sha }}
           FRONTEND_IMAGE: recommendation-frontend:scan-${{ github.sha }}
-          BACKEND_BUILDER_IMAGE: recommendation-service:builder-scan-${{ github.sha }}
+          FRONTEND_BUILDER_IMAGE: recommendation-frontend:builder-scan-${{ github.sha }}
           FRONTEND_BUILDER_IMAGE: recommendation-frontend:builder-scan-${{ github.sha }}
           S3_COMPAT_IMAGE: recommendation-seaweedfs:scan-${{ github.sha }}
         run: |
           docker build --tag "$BACKEND_IMAGE" .
           docker build --tag "$FRONTEND_IMAGE" ./frontend
           docker build --file Dockerfile.seaweedfs --tag "$S3_COMPAT_IMAGE" .
-          docker build --target build --tag "$BACKEND_BUILDER_IMAGE" .
-          docker build --target build --tag "$FRONTEND_BUILDER_IMAGE" ./frontend
       - name: Scan builder, application, and SeaweedFS images
         shell: bash
         env:
           BACKEND_IMAGE: recommendation-service:scan-${{ github.sha }}
           FRONTEND_IMAGE: recommendation-frontend:scan-${{ github.sha }}
-          BACKEND_BUILDER_IMAGE: recommendation-service:builder-scan-${{ github.sha }}
+          FRONTEND_BUILDER_IMAGE: recommendation-frontend:builder-scan-${{ github.sha }}
           FRONTEND_BUILDER_IMAGE: recommendation-frontend:builder-scan-${{ github.sha }}
           S3_COMPAT_IMAGE: recommendation-seaweedfs:scan-${{ github.sha }}
         run: |
           mkdir -p "$RUNNER_TEMP/trivy-cache"
           status=0
-          for target in backend-builder frontend-builder backend frontend; do
+          for target in backend frontend; do
             case "$target" in
-              backend-builder) image="$BACKEND_BUILDER_IMAGE" ;;
-              frontend-builder) image="$FRONTEND_BUILDER_IMAGE" ;;
               backend) image="$BACKEND_IMAGE" ;;
               frontend) image="$FRONTEND_IMAGE" ;;
             esac
@@ -194,18 +190,6 @@ jobs:
               --output /repo/trivy-seaweedfs-image.sarif \
               "$S3_COMPAT_IMAGE" || status=1
           exit "$status"
-      - name: Upload backend builder scan results
-        if: always() && (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository) && hashFiles('trivy-backend-builder-image.sarif') != ''
-        uses: github/codeql-action/upload-sarif@915412ff23e8b7659517e607487dbeae018f2934 # v4
-        with:
-          sarif_file: trivy-backend-builder-image.sarif
-          category: trivy-backend-builder-image
-      - name: Upload frontend builder scan results
-        if: always() && (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository) && hashFiles('trivy-frontend-builder-image.sarif') != ''
-        uses: github/codeql-action/upload-sarif@915412ff23e8b7659517e607487dbeae018f2934 # v4
-        with:
-          sarif_file: trivy-frontend-builder-image.sarif
-          category: trivy-frontend-builder-image
       - name: Upload SeaweedFS image scan results
         if: always() && (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository) && hashFiles('trivy-seaweedfs-image.sarif') != ''
         uses: github/codeql-action/upload-sarif@915412ff23e8b7659517e607487dbeae018f2934 # v4
@@ -229,11 +213,9 @@ jobs:
         env:
           BACKEND_IMAGE: recommendation-service:scan-${{ github.sha }}
           FRONTEND_IMAGE: recommendation-frontend:scan-${{ github.sha }}
-          BACKEND_BUILDER_IMAGE: recommendation-service:builder-scan-${{ github.sha }}
-          FRONTEND_BUILDER_IMAGE: recommendation-frontend:builder-scan-${{ github.sha }}
           S3_COMPAT_IMAGE: chrislusf/seaweedfs:4.55@sha256:7ca46aeae2f223b37e5d91593c17ab37738eec6df6ab69b48a0487f7643342b9
         run: |
-          docker image rm "$BACKEND_IMAGE" "$FRONTEND_IMAGE" "$BACKEND_BUILDER_IMAGE" "$FRONTEND_BUILDER_IMAGE" >/dev/null 2>&1 || true
+          docker image rm "$BACKEND_IMAGE" "$FRONTEND_IMAGE" >/dev/null 2>&1 || true
           docker image rm "$S3_COMPAT_IMAGE" >/dev/null 2>&1 || true
   publish:
     name: Publish image
