@@ -2,6 +2,7 @@ package com.example.recommendationservice.config;
 
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.ai.embedding.EmbeddingModel;
+import org.springframework.ai.document.Document;
 import org.springframework.ai.transformer.splitter.TextSplitter;
 import org.springframework.ai.vectorstore.SimpleVectorStore;
 import org.springframework.beans.factory.annotation.Value;
@@ -12,10 +13,8 @@ import org.springframework.context.annotation.Configuration;
 
 import java.nio.charset.StandardCharsets;
 import java.security.MessageDigest;
-import java.util.List;
 import java.util.Map;
 import java.util.concurrent.ConcurrentHashMap;
-import java.util.stream.Collectors;
 
 /**
  * Provides a lightweight local embedding fallback when no OpenAI API key is configured.
@@ -52,9 +51,8 @@ public class LocalEmbeddingConfig {
         private final Map<String, float[]> cache = new ConcurrentHashMap<>();
 
         @Override
-        public List<String> updateDocument(List<String> documents) {
-            // No-op: local model doesn't maintain external state
-            return documents;
+        public float[] embed(Document document) {
+            return document == null ? new float[EMBEDDING_DIM] : embed(document.getText());
         }
 
         @Override
@@ -69,7 +67,7 @@ public class LocalEmbeddingConfig {
             float[] vector = new float[EMBEDDING_DIM];
 
             // Extract character n-grams (2, 3, 4) for richer feature space
-            String lower = text.toLowerCase(StandardCharsets.UTF_8);
+            String lower = text.toLowerCase(java.util.Locale.ROOT);
             for (int n = 2; n <= 4; n++) {
                 for (int i = 0; i <= lower.length() - n; i++) {
                     String ngram = lower.substring(i, i + n);
