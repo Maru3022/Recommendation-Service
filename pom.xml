@@ -34,7 +34,7 @@
         <commons-compress.version>1.28.0</commons-compress.version>
         <httpcore5.version>5.4.4</httpcore5.version>
         <!-- Security: pin transitive dependencies to avoid CVEs -->
-        <bouncycastle.version>1.80.2</bouncycastle.version>
+        <bouncycastle.version>1.85</bouncycastle.version>
         <jackson.version>2.23.0</jackson.version>
     </properties>
 
