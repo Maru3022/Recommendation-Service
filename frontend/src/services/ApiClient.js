@@ -1,7 +1,7 @@
 import axios from 'axios';
 
 const TOKEN_KEY = 'fitflow.auth';
-const baseURL = process.env.REACT_APP_API_URL || '/';
+const baseURL = import.meta.env.VITE_API_URL || '/';
 
 export const api = axios.create({ baseURL, timeout: 15000 });
 
@@ -67,4 +67,3 @@ export const FitFlowApi = {
   async tips() { return (await api.get('/api/v1/tips')).data; },
   async advice() { return (await api.get('/api/v1/advice')).data; },
 };
-

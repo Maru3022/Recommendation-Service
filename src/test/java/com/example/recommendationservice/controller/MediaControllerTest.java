@@ -2,11 +2,22 @@ package com.example.recommendationservice.controller;
 
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
+import com.example.recommendationservice.storage.ObjectStorageService;
+import com.example.recommendationservice.storage.StoredObject;
 import org.springframework.mock.web.MockMultipartFile;
+import org.springframework.web.servlet.mvc.method.annotation.StreamingResponseBody;
 
+import java.io.ByteArrayInputStream;
+import java.io.ByteArrayOutputStream;
 import java.nio.file.Path;
+import java.util.Optional;
 
+import static org.junit.jupiter.api.Assertions.assertArrayEquals;
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertThrows;
+import static org.junit.jupiter.api.Assertions.assertTrue;
+import static org.mockito.Mockito.*;
 
 class MediaControllerTest {
 
@@ -20,7 +31,7 @@ class MediaControllerTest {
                 "file", "payload.svg", "image/svg+xml",
                 "<svg xmlns=\"http://www.w3.org/2000/svg\"><script>alert(1)</script></svg>".getBytes());
 
-        assertThrows(IllegalArgumentException.class, () -> controller.upload(file));
+        assertThrows(IllegalArgumentException.class, () -> controller.upload("user-1", file));
     }
 
     @Test
@@ -29,6 +40,112 @@ class MediaControllerTest {
         MockMultipartFile file = new MockMultipartFile(
                 "file", "photo.png", "image/png", "<script>alert(1)</script>".getBytes());
 
-        assertThrows(IllegalArgumentException.class, () -> controller.upload(file));
+        assertThrows(IllegalArgumentException.class, () -> controller.upload("user-1", file));
+    }
+
+    @Test
+    void s3UploadKeepsPublicHttpMediaUrlAndScopesObjectToOwner() throws Exception {
+        ObjectStorageService objectStorage = mock(ObjectStorageService.class);
+        MediaController controller = new MediaController(storage.toString(), Optional.of(objectStorage));
+        MockMultipartFile file = new MockMultipartFile(
+                "file", "photo.png", "image/png",
+                new byte[]{(byte) 0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a});
+
+        var response = controller.upload("alice", file);
+
+        String url = response.getBody().get("url");
+        assertEquals(201, response.getStatusCode().value());
+        assertEquals(true, url.startsWith("/api/v1/media/u-"));
+        assertEquals(false, url.startsWith("s3://"));
+        verify(objectStorage).upload(
+                eq(url.substring("/api/v1/media/".length())),
+                any(java.io.InputStream.class),
+                eq(8L),
+                eq("image/png"));
+    }
+
+    @Test
+    void deleteDoesNotAllowAnotherUserToDeleteMedia() throws Exception {
+        ObjectStorageService objectStorage = mock(ObjectStorageService.class);
+        MediaController controller = new MediaController(storage.toString(), Optional.of(objectStorage));
+        MockMultipartFile file = new MockMultipartFile(
+                "file", "photo.png", "image/png",
+                new byte[]{(byte) 0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a});
+        String uploadedUrl = controller.upload("alice", file).getBody().get("url");
+        String key = uploadedUrl.substring("/api/v1/media/".length());
+
+        var response = controller.delete("bob", key);
+
+        assertEquals(404, response.getStatusCode().value());
+        verify(objectStorage, never()).delete(anyString());
+    }
+
+    @Test
+    void deleteAllowsTheOwnerToRemoveMedia() throws Exception {
+        ObjectStorageService objectStorage = mock(ObjectStorageService.class);
+        MediaController controller = new MediaController(storage.toString(), Optional.of(objectStorage));
+        MockMultipartFile file = new MockMultipartFile(
+                "file", "photo.png", "image/png",
+                new byte[]{(byte) 0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a});
+        String uploadedUrl = controller.upload("alice", file).getBody().get("url");
+        String key = uploadedUrl.substring("/api/v1/media/".length());
+
+        var response = controller.delete("alice", key);
+
+        assertEquals(204, response.getStatusCode().value());
+        verify(objectStorage).delete(key);
+    }
+
+    @Test
+    void streamsS3DownloadWithoutChangingTheMediaHttpContract() throws Exception {
+        ObjectStorageService objectStorage = mock(ObjectStorageService.class);
+        MediaController controller = new MediaController(storage.toString(), Optional.of(objectStorage));
+        byte[] content = new byte[]{(byte) 0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a};
+        when(objectStorage.download("media.png")).thenReturn(Optional.of(new StoredObject(
+                () -> new ByteArrayInputStream(content),
+                "image/png",
+                content.length)));
+
+        var response = controller.download("media.png");
+        ByteArrayOutputStream output = new ByteArrayOutputStream();
+        StreamingResponseBody body = response.getBody();
+        body.writeTo(output);
+
+        assertEquals(200, response.getStatusCode().value());
+        assertEquals(content.length, response.getHeaders().getContentLength());
+        assertArrayEquals(content, output.toByteArray());
+    }
+
+    @Test
+    void streamsLocalMediaDownload() throws Exception {
+        MediaController controller = new MediaController(storage.toString());
+        byte[] content = new byte[]{(byte) 0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a};
+        MockMultipartFile file = new MockMultipartFile(
+                "file", "photo.png", "image/png", content);
+        String url = controller.upload("alice", file).getBody().get("url");
+        String name = url.substring("/api/v1/media/".length());
+
+        var response = controller.download(name);
+        ByteArrayOutputStream output = new ByteArrayOutputStream();
+        response.getBody().writeTo(output);
+
+        assertEquals(200, response.getStatusCode().value());
+        assertArrayEquals(content, output.toByteArray());
+    }
+
+    @Test
+    void stripsPathComponentsFromClientSuppliedUploadFilename() throws Exception {
+        MediaController controller = new MediaController(storage.toString());
+        byte[] content = new byte[]{(byte) 0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a};
+        MockMultipartFile file = new MockMultipartFile(
+                "file", "../../secret.png", "image/png", content);
+
+        String url = controller.upload("alice", file).getBody().get("url");
+        String storedName = url.substring("/api/v1/media/".length());
+
+        assertTrue(storedName.endsWith(".png"));
+        assertFalse(storedName.contains("secret"));
+        assertFalse(storedName.contains(".."));
+        assertTrue(java.nio.file.Files.isRegularFile(storage.resolve(storedName)));
     }
 }

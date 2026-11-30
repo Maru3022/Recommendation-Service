@@ -1,0 +1,98 @@
+name: CodeQL
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+  schedule:
+    - cron: '23 4 * * 1'
+  workflow_dispatch:
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+permissions:
+  actions: read
+  contents: read
+  security-events: write
+
+jobs:
+  analyze:
+    name: Analyze Java
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - name: Checkout
+        uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+      - name: Set up Java
+        uses: actions/setup-java@b6effb05e454b25005698d916606bdc6ffcbf961 # v5
+        with:
+          distribution: temurin
+          java-version: '21'
+          cache: maven
+      - name: Initialize CodeQL
+        uses: github/codeql-action/init@915412ff23e8b7659517e607487dbeae018f2934 # v4
+        with:
+          languages: java-kotlin
+          build-mode: autobuild
+      - name: Perform CodeQL Analysis
+        uses: github/codeql-action/analyze@915412ff23e8b7659517e607487dbeae018f2934 # v4
+
+  secret-scan:
+    name: Gitleaks secret scan
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - name: Checkout
+        uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          fetch-depth: 0
+      - name: Scan git history
+        run: docker run --rm -v "${{ github.workspace }}:/repo" zricethezav/gitleaks:v8.30.0 detect --source=/repo --exit-code=1
+
+  vulnerability-scan:
+    name: Trivy filesystem scan
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    permissions:
+      contents: read
+      security-events: write
+    steps:
+      - name: Checkout
+        uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+      - name: Prepare IaC files for misconfiguration scanning
+        shell: bash
+        run: |
+          set -euo pipefail
+          scan_root="$RUNNER_TEMP/trivy-config-scan"
+          mkdir -p "$scan_root"
+          while IFS= read -r -d '' file; do
+            case "$file" in
+              Dockerfile*|*/Dockerfile*|*.yaml|*.yml|*.tf|*.tf.json)
+                mkdir -p "$scan_root/$(dirname "$file")"
+                cp "$file" "$scan_root/$file"
+                ;;
+            esac
+          done < <(git ls-files -z)
+          test -n "$(find "$scan_root" -type f -print -quit)"
+          echo "TRIVY_SCAN_ROOT=$scan_root" >> "$GITHUB_ENV"
+      - name: Print IaC misconfiguration findings
+        run: docker run --rm -v "$TRIVY_SCAN_ROOT:/scan" aquasec/trivy:0.72.0 fs --scanners misconfig --severity CRITICAL,HIGH --exit-code 0 --format table /scan
+      - name: Scan IaC misconfigurations
+        run: docker run --rm -v "$TRIVY_SCAN_ROOT:/scan" -v "${{ github.workspace }}:/workspace" aquasec/trivy:0.72.0 fs --scanners misconfig --severity CRITICAL,HIGH --exit-code 1 --format sarif --output /workspace/trivy-results.sarif /scan
+      - name: Upload Trivy SARIF
+        if: always() && hashFiles('trivy-results.sarif') != ''
+        timeout-minutes: 3
+        continue-on-error: true
+        uses: github/codeql-action/upload-sarif@915412ff23e8b7659517e607487dbeae018f2934 # v4
+        with:
+          sarif_file: trivy-results.sarif
+          category: trivy-iac-misconfigurations
+      - name: Archive Trivy SARIF
+        if: always() && hashFiles('trivy-results.sarif') != ''
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: trivy-iac-results-${{ github.run_id }}
+          path: trivy-results.sarif
+          retention-days: 7

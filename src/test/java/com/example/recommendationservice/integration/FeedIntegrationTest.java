@@ -14,6 +14,7 @@ import com.example.recommendationservice.service.*;
 import org.junit.jupiter.api.Test;
 import co.elastic.clients.elasticsearch.ElasticsearchClient;
 import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.ai.chat.model.ChatModel;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.data.elasticsearch.core.ElasticsearchOperations;
 import org.springframework.data.redis.core.RedisTemplate;
@@ -54,6 +55,7 @@ class FeedIntegrationTest {
     @MockitoBean private ElasticsearchOperations elasticsearchOperations;
     @MockitoBean private RedisTemplate<String, Object> redisTemplate;
     @MockitoBean private KafkaTemplate<String, Object> kafkaTemplate;
+    @MockitoBean ChatModel chatModel;
 
     private UserProfile testUser() {
         UserProfile user = new UserProfile();

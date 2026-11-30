@@ -16,6 +16,7 @@ import com.example.recommendationservice.service.FeedRankingService;
 import com.example.recommendationservice.service.SocialSignalService;
 import com.example.recommendationservice.service.PostService;
 import org.junit.jupiter.api.Test;
+import org.springframework.ai.chat.model.ChatModel;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.data.elasticsearch.core.ElasticsearchOperations;
 import org.springframework.data.redis.core.RedisTemplate;
@@ -43,6 +44,7 @@ class RecommendationServiceApplicationTests {
     @MockitoBean SocialSignalService socialSignalService;
     @MockitoBean PostService postService;
     @MockitoBean RedisTemplate<String, Object> redisTemplate;
+    @MockitoBean ChatModel chatModel;
 
     @Test
     void contextLoads() {
