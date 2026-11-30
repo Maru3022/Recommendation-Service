@@ -8,7 +8,7 @@ RUN mvn -B -ntp dependency:go-offline
 COPY src/ src/
 RUN mvn -B -ntp clean package -DskipTests
 
-FROM eclipse-temurin:21-jre-alpine-3.24@sha256:5d7689f47d670aca766b9503a70bccc2d73b4eb9221ae8f714ae958313c4ce70
+FROM eclipse-temurin:21-jre-alpine
 RUN apk upgrade --no-cache && \
     addgroup -S spring && adduser -S spring -G spring
 WORKDIR /app
