@@ -8,7 +8,7 @@ on:
   workflow_dispatch:
 
 permissions:
-  contents: read
+  contents: write
 
 jobs:
   regenerate-lock:
@@ -34,6 +34,20 @@ jobs:
         if: success()
         working-directory: frontend
         run: npm run build
+
+      - name: Commit regenerated lockfile
+        if: success()
+        shell: bash
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add frontend/package-lock.json
+          if git diff --cached --quiet; then
+            echo "Lockfile is already up to date"
+            exit 0
+          fi
+          git commit -m "fix: regenerate frontend package lock"
+          git push origin "HEAD:${GITHUB_REF_NAME}"
 
       - name: Upload regenerated lockfile
         if: always()
