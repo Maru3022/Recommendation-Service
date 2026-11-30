@@ -1,10 +1,12 @@
 FROM chrislusf/seaweedfs:4.55@sha256:7ca46aeae2f223b37e5d91593c17ab37738eec6df6ab69b48a0487f7643342b9 AS source
 
 FROM alpine:3.24
-RUN apk upgrade --no-cache && apk add --no-cache ca-certificates
+RUN apk upgrade --no-cache && apk add --no-cache ca-certificates && \
+    addgroup -S weed && adduser -S -D -H -G weed weed
 COPY --from=source /usr/bin/weed /usr/bin/weed
-RUN mkdir -p /data
+RUN mkdir -p /data && chown weed:weed /data
 WORKDIR /data
+USER weed
 EXPOSE 8333
 ENTRYPOINT ["weed"]
 CMD ["mini","-dir=/data"]
