@@ -92,7 +92,11 @@ public class RecommendationService {
         candidates = visibilityPolicy.visibleTo(candidates, userId);
 
         // 3. Score each candidate
-        Set<String> following = socialSignalService.getFollowing(userId);
+        Set<String> following = userProfileRepository.findById(userId)
+                .map(UserProfile::getFollowingIds)
+                .filter(Objects::nonNull)
+                .map(HashSet::new)
+                .orElseGet(HashSet::new);
         List<RecommendationResponse.ScoredPost> scored = candidates.stream()
                 .map(post -> {
                     double score = computeRecommendationScore(post, userId, following, seen);
