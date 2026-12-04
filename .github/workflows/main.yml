@@ -1,7 +1,6 @@
 name: CI/CD
 on:
   pull_request:
-    branches: [main]
   push:
     branches: [main]
   workflow_dispatch:
@@ -186,4 +185,3 @@ jobs:
           image="${IMAGE_NAME,,}@${{ inputs.image_digest }}"
           kubectl set image deployment/recommendation-service recommendation-service="$image" -n recommendation-production
           kubectl rollout status deployment/recommendation-service -n recommendation-production --timeout=300s
-
