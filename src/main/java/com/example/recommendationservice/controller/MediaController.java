@@ -27,9 +27,13 @@ public class MediaController {
     @PostMapping(consumes = MediaType.MULTIPART_FORM_DATA_VALUE)
     public ResponseEntity<Map<String, String>> upload(
             @RequestPart("file") MultipartFile file,
-            @RequestHeader("X-User-Id") String ownerId) throws IOException {
+            @RequestHeader("X-User-Id") String ownerId,
+            @RequestHeader(value = "X-Media-Visibility", defaultValue = "PRIVATE") String visibility) throws IOException {
         if (ownerId == null || ownerId.isBlank()) {
             throw new IllegalArgumentException("Authenticated user is required");
+        }
+        if (!"PUBLIC".equalsIgnoreCase(visibility) && !"PRIVATE".equalsIgnoreCase(visibility)) {
+            throw new IllegalArgumentException("Media visibility must be PUBLIC or PRIVATE");
         }
         if (file.isEmpty() || file.getSize() > 25L * 1024 * 1024) {
             throw new IllegalArgumentException("File must be non-empty and no larger than 25 MB");
@@ -40,24 +44,51 @@ public class MediaController {
         String safeName = UUID.randomUUID() + "-" + original.replaceAll("[^a-zA-Z0-9._-]", "_");
         Path filePath = storage.resolve(safeName);
         Path ownerPath = ownerMetadataPath(filePath);
+        Path visibilityPath = visibilityMetadataPath(filePath);
         Files.write(filePath, content, StandardOpenOption.CREATE_NEW);
         try {
             Files.write(ownerPath, ownerId.getBytes(StandardCharsets.UTF_8), StandardOpenOption.CREATE_NEW);
+            Files.write(visibilityPath, visibility.toUpperCase(Locale.ROOT).getBytes(StandardCharsets.UTF_8),
+                    StandardOpenOption.CREATE_NEW);
         } catch (IOException ex) {
             Files.deleteIfExists(filePath);
+            Files.deleteIfExists(ownerPath);
+            Files.deleteIfExists(visibilityPath);
             throw ex;
         }
         return ResponseEntity.status(HttpStatus.CREATED).body(Map.of(
                 "url", "/api/v1/media/" + safeName,
                 "name", original,
-                "contentType", verifiedContentType));
+                "contentType", verifiedContentType,
+                "visibility", visibility.toUpperCase(Locale.ROOT)));
     }
 
     @GetMapping("/{name:.+}")
-    public ResponseEntity<Resource> download(@PathVariable String name) throws IOException {
+    public ResponseEntity<Resource> download(
+            @PathVariable String name,
+            @RequestHeader(value = "X-User-Id", required = false) String requestingUserId,
+            @RequestHeader(value = "X-User-Role", required = false) String role) throws IOException {
         if (name.endsWith(".owner")) return ResponseEntity.notFound().build();
+        if (name.endsWith(".visibility")) return ResponseEntity.notFound().build();
         Path file = storage.resolve(Paths.get(name).getFileName().toString()).normalize();
         if (!file.startsWith(storage) || !Files.exists(file)) return ResponseEntity.notFound().build();
+
+        Path ownerPath = ownerMetadataPath(file);
+        Path visibilityPath = visibilityMetadataPath(file);
+        if (!Files.exists(ownerPath) && !Files.exists(visibilityPath)) {
+            return ResponseEntity.status(HttpStatus.NOT_FOUND).build();
+        }
+        String visibility = Files.exists(visibilityPath)
+                ? Files.readString(visibilityPath, StandardCharsets.UTF_8).trim().toUpperCase(Locale.ROOT)
+                : "PRIVATE";
+        if (!"PUBLIC".equals(visibility)) {
+            if (requestingUserId == null || requestingUserId.isBlank()) {
+                return ResponseEntity.status(HttpStatus.UNAUTHORIZED).build();
+            }
+            if (!"ADMIN".equalsIgnoreCase(role) && !ownerIdMatches(ownerPath, requestingUserId)) {
+                return ResponseEntity.status(HttpStatus.FORBIDDEN).build();
+            }
+        }
         String contentType = Files.probeContentType(file);
         return ResponseEntity.ok()
                 .contentType(MediaType.parseMediaType(contentType == null ? MediaType.APPLICATION_OCTET_STREAM_VALUE : contentType))
@@ -91,11 +122,21 @@ public class MediaController {
     private ResponseEntity<Void> deleteMedia(Path file, Path ownerPath) throws IOException {
         Files.deleteIfExists(file);
         Files.deleteIfExists(ownerPath);
+        Files.deleteIfExists(visibilityMetadataPath(file));
         return ResponseEntity.noContent().build();
     }
 
     private Path ownerMetadataPath(Path file) {
         return storage.resolve(file.getFileName().toString() + ".owner");
+    }
+
+    private Path visibilityMetadataPath(Path file) {
+        return storage.resolve(file.getFileName().toString() + ".visibility");
+    }
+
+    private boolean ownerIdMatches(Path ownerPath, String requestingUserId) throws IOException {
+        if (!Files.exists(ownerPath)) return false;
+        return Files.readString(ownerPath, StandardCharsets.UTF_8).trim().equals(requestingUserId);
     }
 
     private String detectAllowedContentType(String originalName, byte[] content) {
