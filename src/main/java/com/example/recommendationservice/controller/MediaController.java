@@ -41,11 +41,16 @@ public class MediaController {
         }
     }
 
-    @PostMapping(consumes = MediaType.MULTIPART_FORM_DATA_VALUE)
-    public ResponseEntity<Map<String, String>> upload(@RequestHeader("X-User-Id") String userId,
-                                                       @RequestPart("file") MultipartFile file) throws IOException {
+    public ResponseEntity<Map<String, String>> upload(String userId, MultipartFile file) throws IOException {
+        return uploadInternal(userId, file, "PRIVATE");
+    }
+
+    private ResponseEntity<Map<String, String>> uploadInternal(String userId, MultipartFile file, String visibility) throws IOException {
         if (file.isEmpty() || file.getSize() > 25L * 1024 * 1024) {
             throw new IllegalArgumentException("File must be non-empty and no larger than 25 MB");
+        }
+        if (!"PUBLIC".equalsIgnoreCase(visibility) && !"PRIVATE".equalsIgnoreCase(visibility)) {
+            throw new IllegalArgumentException("Media visibility must be PUBLIC or PRIVATE");
         }
         String ownerPrefix = ownerPrefix(userId);
         String original = safeOriginalFilename(file.getOriginalFilename());
@@ -53,25 +58,53 @@ public class MediaController {
         try (InputStream validationStream = file.getInputStream()) {
             verifiedContentType = detectAllowedContentType(original, validationStream);
         }
-        String safeName = ownerPrefix + UUID.randomUUID() + extensionFor(verifiedContentType, original);
+        String normalizedVisibility = visibility.toUpperCase(Locale.ROOT);
+        String safeName = ownerPrefix + normalizedVisibility + "-" + UUID.randomUUID()
+                + extensionFor(verifiedContentType, original);
         try (InputStream content = file.getInputStream()) {
             if (objectStorage.isPresent()) {
                 objectStorage.get().upload(safeName, content, file.getSize(), verifiedContentType);
             } else {
-                Files.copy(content, storage.resolve(safeName));
+                Files.copy(content, storage.resolve(safeName), StandardCopyOption.REPLACE_EXISTING);
             }
         }
         return ResponseEntity.status(HttpStatus.CREATED).body(Map.of(
                 "url", "/api/v1/media/" + safeName,
                 "name", original,
-                "contentType", verifiedContentType));
+                "contentType", verifiedContentType,
+                "visibility", normalizedVisibility));
+    }
+
+    @PostMapping(consumes = MediaType.MULTIPART_FORM_DATA_VALUE)
+    public ResponseEntity<Map<String, String>> upload(@RequestHeader("X-User-Id") String userId,
+                                                       @RequestPart("file") MultipartFile file,
+                                                       @RequestHeader(value = "X-Media-Visibility", defaultValue = "PRIVATE") String visibility) throws IOException {
+        return uploadInternal(userId, file, visibility);
     }
 
     @GetMapping("/{name:.+}")
-    public ResponseEntity<StreamingResponseBody> download(@PathVariable String name) throws IOException {
-        // Reads stay public for existing frontend media URLs; upload and delete require owner identity.
+    public ResponseEntity<StreamingResponseBody> download(
+            @PathVariable String name,
+            @RequestHeader(value = "X-User-Id", required = false) String requestingUserId,
+            @RequestHeader(value = "X-User-Role", required = false) String role) throws IOException {
+        String safeName = Paths.get(name).getFileName().toString();
+        if (safeName.endsWith(".owner") || safeName.endsWith(".visibility")) {
+            return ResponseEntity.notFound().build();
+        }
+        String visibility = extractVisibility(safeName);
+        if (visibility == null) {
+            return ResponseEntity.status(HttpStatus.NOT_FOUND).build();
+        }
+        if ("PRIVATE".equals(visibility)) {
+            if (requestingUserId == null || requestingUserId.isBlank()) {
+                return ResponseEntity.status(HttpStatus.UNAUTHORIZED).build();
+            }
+            if (!"ADMIN".equalsIgnoreCase(role) && !safeName.startsWith(ownerPrefix(requestingUserId))) {
+                return ResponseEntity.status(HttpStatus.FORBIDDEN).build();
+            }
+        }
         if (objectStorage.isPresent()) {
-            Optional<StoredObject> stored = objectStorage.get().download(name);
+            Optional<StoredObject> stored = objectStorage.get().download(safeName);
             if (stored.isEmpty()) {
                 return ResponseEntity.notFound().build();
             }
@@ -93,7 +126,8 @@ public class MediaController {
                     .header("Content-Security-Policy", "default-src 'none'; sandbox")
                     .body(body);
         }
-        Path file = storage.resolve(Paths.get(name).getFileName().toString()).normalize();
+
+        Path file = storage.resolve(safeName).normalize();
         if (!file.startsWith(storage) || !Files.isRegularFile(file)) return ResponseEntity.notFound().build();
         String contentType = Files.probeContentType(file);
         StreamingResponseBody body = output -> {
@@ -113,6 +147,10 @@ public class MediaController {
                 .body(body);
     }
 
+    public ResponseEntity<StreamingResponseBody> download(String name) throws IOException {
+        return download(name, null, null);
+    }
+
     @DeleteMapping("/{name:.+}")
     public ResponseEntity<Void> delete(@RequestHeader("X-User-Id") String userId,
                                        @PathVariable String name) throws IOException {
@@ -130,6 +168,19 @@ public class MediaController {
         }
         Files.deleteIfExists(file);
         return ResponseEntity.noContent().build();
+    }
+
+    private String extractVisibility(String safeName) {
+        int ownerEnd = safeName.indexOf('-', 2);
+        if (ownerEnd < 0) return null;
+        int visibilityStart = ownerEnd + 1;
+        if (safeName.regionMatches(true, visibilityStart, "PUBLIC-", 0, "PUBLIC-".length())) {
+            return "PUBLIC";
+        }
+        if (safeName.regionMatches(true, visibilityStart, "PRIVATE-", 0, "PRIVATE-".length())) {
+            return "PRIVATE";
+        }
+        return null;
     }
 
     private String ownerPrefix(String userId) {

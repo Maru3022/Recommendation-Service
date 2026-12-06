@@ -101,12 +101,13 @@ class MediaControllerTest {
         ObjectStorageService objectStorage = mock(ObjectStorageService.class);
         MediaController controller = new MediaController(storage.toString(), Optional.of(objectStorage));
         byte[] content = new byte[]{(byte) 0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a};
-        when(objectStorage.download("media.png")).thenReturn(Optional.of(new StoredObject(
+        String publicKey = "u-public-PUBLIC-media.png";
+        when(objectStorage.download(publicKey)).thenReturn(Optional.of(new StoredObject(
                 () -> new ByteArrayInputStream(content),
                 "image/png",
                 content.length)));
 
-        var response = controller.download("media.png");
+        var response = controller.download(publicKey);
         ByteArrayOutputStream output = new ByteArrayOutputStream();
         StreamingResponseBody body = response.getBody();
         body.writeTo(output);
@@ -125,7 +126,7 @@ class MediaControllerTest {
         String url = controller.upload("alice", file).getBody().get("url");
         String name = url.substring("/api/v1/media/".length());
 
-        var response = controller.download(name);
+        var response = controller.download(name, "alice", "USER");
         ByteArrayOutputStream output = new ByteArrayOutputStream();
         response.getBody().writeTo(output);
 
@@ -147,5 +148,36 @@ class MediaControllerTest {
         assertFalse(storedName.contains("secret"));
         assertFalse(storedName.contains(".."));
         assertTrue(java.nio.file.Files.isRegularFile(storage.resolve(storedName)));
+    }
+
+    @Test
+    void privateS3DownloadRequiresOwnerOrAdmin() throws Exception {
+        ObjectStorageService objectStorage = mock(ObjectStorageService.class);
+        MediaController controller = new MediaController(storage.toString(), Optional.of(objectStorage));
+        byte[] content = new byte[]{(byte) 0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a};
+        MockMultipartFile file = new MockMultipartFile("file", "photo.png", "image/png", content);
+
+        String key = controller.upload("alice", file).getBody().get("url")
+                .substring("/api/v1/media/".length());
+        when(objectStorage.download(key)).thenReturn(Optional.of(new StoredObject(
+                () -> new ByteArrayInputStream(content), "image/png", content.length)));
+
+        assertEquals(401, controller.download(key, null, null).getStatusCode().value());
+        assertEquals(403, controller.download(key, "bob", "USER").getStatusCode().value());
+        assertEquals(200, controller.download(key, "alice", "USER").getStatusCode().value());
+        assertEquals(200, controller.download(key, "admin", "ADMIN").getStatusCode().value());
+    }
+
+    @Test
+    void publicS3DownloadIsAnonymousButLegacyKeyIsClosed() throws Exception {
+        ObjectStorageService objectStorage = mock(ObjectStorageService.class);
+        MediaController controller = new MediaController(storage.toString(), Optional.of(objectStorage));
+        byte[] content = new byte[]{(byte) 0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a};
+        String publicKey = "u-public-PUBLIC-photo.png";
+        when(objectStorage.download(publicKey)).thenReturn(Optional.of(new StoredObject(
+                () -> new ByteArrayInputStream(content), "image/png", content.length)));
+
+        assertEquals(200, controller.download(publicKey, null, null).getStatusCode().value());
+        assertEquals(404, controller.download("legacy-photo.png", null, null).getStatusCode().value());
     }
 }
