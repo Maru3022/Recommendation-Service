@@ -124,7 +124,6 @@ jobs:
           BACKEND_IMAGE: recommendation-service:scan-${{ github.sha }}
           FRONTEND_IMAGE: recommendation-frontend:scan-${{ github.sha }}
           FRONTEND_BUILDER_IMAGE: recommendation-frontend:builder-scan-${{ github.sha }}
-          FRONTEND_BUILDER_IMAGE: recommendation-frontend:builder-scan-${{ github.sha }}
           S3_COMPAT_IMAGE: recommendation-seaweedfs:scan-${{ github.sha }}
         run: |
           docker build --tag "$BACKEND_IMAGE" .
@@ -135,7 +134,6 @@ jobs:
         env:
           BACKEND_IMAGE: recommendation-service:scan-${{ github.sha }}
           FRONTEND_IMAGE: recommendation-frontend:scan-${{ github.sha }}
-          FRONTEND_BUILDER_IMAGE: recommendation-frontend:builder-scan-${{ github.sha }}
           FRONTEND_BUILDER_IMAGE: recommendation-frontend:builder-scan-${{ github.sha }}
           S3_COMPAT_IMAGE: recommendation-seaweedfs:scan-${{ github.sha }}
         run: |
