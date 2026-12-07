@@ -1,6 +1,11 @@
 spring:
   application:
     name: recommendation-service
+
+  sql:
+    init:
+      mode: always
+      platform: postgresql
   
   datasource:
     url: ${SPRING_DATASOURCE_URL:jdbc:postgresql://postgres:5432/recommendation_db}

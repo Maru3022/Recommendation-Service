@@ -1,5 +1,5 @@
 import { api } from './ApiClient';
-import { createMediaIdempotencyKey } from './mediaIdempotency.js';
+import { createMediaIdempotencyKey, retryMediaUpload } from './mediaIdempotency.js';
 
 const toPost = ({ postId, ...post }) => ({ ...post, id: postId });
 const toFeed = (data) => ({
@@ -42,16 +42,8 @@ class FeedService {
     const request = () => api.post('/api/v1/media/public', body, {
       headers: { 'Idempotency-Key': stableKey },
     });
-    try {
-      const { data } = await request();
-      return data;
-    } catch (error) {
-      if (error?.response?.status === 503) {
-        const { data } = await request();
-        return data;
-      }
-      throw error;
-    }
+    const { data } = await retryMediaUpload(request);
+    return data;
   }
 
   static async getPost(postId) {

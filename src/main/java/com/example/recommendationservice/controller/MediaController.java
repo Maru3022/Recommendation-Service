@@ -41,6 +41,17 @@ public class MediaController {
     @Autowired
     public MediaController(@Value("${fitflow.media.storage:/data/uploads}") String storage,
                            Optional<ObjectStorageService> objectStorage,
+                           MediaUploadReceiptRepository receiptRepository) throws IOException {
+        this.storage = Paths.get(storage).toAbsolutePath().normalize();
+        this.objectStorage = objectStorage;
+        this.receiptRepository = Optional.of(receiptRepository);
+        if (objectStorage.isEmpty()) {
+            Files.createDirectories(this.storage);
+        }
+    }
+
+    public MediaController(String storage,
+                           Optional<ObjectStorageService> objectStorage,
                            Optional<MediaUploadReceiptRepository> receiptRepository) throws IOException {
         this.storage = Paths.get(storage).toAbsolutePath().normalize();
         this.objectStorage = objectStorage;
@@ -57,18 +68,6 @@ public class MediaController {
 
     public ResponseEntity<Map<String, String>> upload(String userId, MultipartFile file) throws IOException {
         return uploadInternal(userId, file, "PRIVATE", null);
-    }
-
-    public ResponseEntity<Map<String, String>> upload(
-            String userId, MultipartFile file, String idempotencyKey) throws IOException {
-        validateIdempotencyKey(idempotencyKey);
-        return uploadInternal(userId, file, "PRIVATE", idempotencyKey);
-    }
-
-    public ResponseEntity<Map<String, String>> uploadPublic(
-            String userId, MultipartFile file, String idempotencyKey) throws IOException {
-        validateIdempotencyKey(idempotencyKey);
-        return uploadInternal(userId, file, "PUBLIC", idempotencyKey);
     }
 
     private ResponseEntity<Map<String, String>> uploadInternal(
@@ -321,7 +320,7 @@ public class MediaController {
             String ownerPrefix, String idempotencyKey, String payloadHash,
             String safeName, String visibility, String contentType, String originalName) {
         MediaUploadReceipt receipt = new MediaUploadReceipt();
-        receipt.setReceiptId(ownerPrefix + ":" + idempotencyKey);
+        receipt.setReceiptId(receiptId(ownerPrefix, idempotencyKey));
         receipt.setOwnerHash(ownerPrefix);
         receipt.setIdempotencyKey(idempotencyKey);
         receipt.setPayloadHash(payloadHash);
@@ -335,6 +334,17 @@ public class MediaController {
             receiptFallback.putIfAbsent(ownerPrefix + "\0" + idempotencyKey, receipt);
         }
         return createdResponse(safeName, originalName, contentType, visibility);
+    }
+
+    private String receiptId(String ownerPrefix, String idempotencyKey) {
+        try {
+            MessageDigest digest = MessageDigest.getInstance("SHA-256");
+            byte[] value = digest.digest(
+                    (ownerPrefix + "\0" + idempotencyKey).getBytes(StandardCharsets.UTF_8));
+            return HexFormat.of().formatHex(value);
+        } catch (NoSuchAlgorithmException e) {
+            throw new IllegalStateException("SHA-256 is unavailable", e);
+        }
     }
 
     private ResponseEntity<Map<String, String>> createdResponse(
