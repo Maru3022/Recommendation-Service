@@ -174,7 +174,7 @@
             "uid": "loki"
           },
           "editorMode": "code",
-          "expr": "{job=\"recommendation-service\"} | json | level=~\"$level\" | correlationId=~\"$correlationId.*\"",
+          "expr": "{job=\"recommendation-service\"} | json | level=~\"$level\" | correlationId=~\"$correlationId.*\" | traceId=~\"$traceId.*\"",
           "queryType": "range",
           "refId": "A"
         }
@@ -242,6 +242,25 @@
         "hide": 0,
         "label": "Correlation ID",
         "name": "correlationId",
+        "options": [
+          {
+            "selected": true,
+            "text": "",
+            "value": ""
+          }
+        ],
+        "query": "",
+        "type": "textbox"
+      },
+      {
+        "current": {
+          "selected": false,
+          "text": "",
+          "value": ""
+        },
+        "hide": 0,
+        "label": "Trace ID",
+        "name": "traceId",
         "options": [
           {
             "selected": true,

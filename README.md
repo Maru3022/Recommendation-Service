@@ -134,18 +134,18 @@ GPT-4o-mini объясняет, почему каждый пост релева�
 
 ## Observability
 
-Самый насыщенный observability-стек в платформе — поднимается отдельным compose-файлом:
+Локальная конфигурация Prometheus, Grafana и Loki/Promtail описана в
+[`docs/observability.md`](docs/observability.md). Для интеграции с FitFlow
+стек присоединяется к существующей сети `fitflow-local_default`; Jaeger и OTel
+Collector уже определены в Compose репозитории FitFlow.
 
 ```bash
-docker compose -f docker-compose.yml -f docker-compose.observability.yml up -d
+docker compose -f docker-compose.observability.yml --env-file .env up -d loki prometheus promtail grafana
 ```
 
-| Компонент | Назначение |
-|---|---|
-| **Prometheus** | сбор метрик (`/actuator/prometheus`) + готовые `alerts.yml` для Alertmanager |
-| **Grafana** | дашборды `recommendation-overview` (метрики) и `recommendation-logs` (логи), `admin`/`admin` на `localhost:3000` |
-| **Loki + Promtail** | централизованный сбор и индексация логов контейнеров |
-| **Correlation-id** | сквозной `CorrelationIdFilter` — один запрос можно протрассировать от лога до лога через все сервисы |
+До запуска скопируйте `.env.example` в `.env` и задайте уникальные значения
+`RECOMMENDATION_POSTGRES_PASSWORD` и `GRAFANA_ADMIN_PASSWORD`. Не коммитьте
+`.env`; Grafana не разрешает анонимный доступ и не принимает пароль по умолчанию.
 
 ## DevSecOps в CI/CD
 

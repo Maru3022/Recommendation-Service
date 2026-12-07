@@ -73,13 +73,13 @@
       "targets": [
         {
           "editorMode": "code",
-          "expr": "max(up{job=\"recommendation-service\"})",
-          "legendFormat": "__auto",
+          "expr": "up{job=~\"api-gateway|training-service|trains-service|recommendation-service\"}",
+          "legendFormat": "{{job}}",
           "range": true,
           "refId": "A"
         }
       ],
-      "title": "Service Up",
+      "title": "Service Health",
       "type": "stat"
     },
     {
@@ -115,8 +115,8 @@
       "targets": [
         {
           "editorMode": "code",
-          "expr": "sum(jvm_memory_used_bytes{area=\"heap\"}) / sum(jvm_memory_max_bytes{area=\"heap\"})",
-          "legendFormat": "heap usage",
+          "expr": "sum by (job) (jvm_memory_used_bytes{area=\"heap\"}) / sum by (job) (jvm_memory_max_bytes{area=\"heap\"})",
+          "legendFormat": "{{job}}",
           "range": true,
           "refId": "A"
         }
@@ -159,8 +159,8 @@
       "targets": [
         {
           "editorMode": "code",
-          "expr": "sum(rate(http_server_requests_seconds_count[5m])) by (uri)",
-          "legendFormat": "{{uri}}",
+          "expr": "sum by (job, uri) (rate(http_server_requests_seconds_count[5m]))",
+          "legendFormat": "{{job}} {{uri}}",
           "range": true,
           "refId": "A"
         }
@@ -203,8 +203,8 @@
       "targets": [
         {
           "editorMode": "code",
-          "expr": "sum(rate(process_cpu_usage[5m]))",
-          "legendFormat": "process_cpu_usage",
+          "expr": "sum by (job) (rate(process_cpu_usage[5m]))",
+          "legendFormat": "{{job}}",
           "range": true,
           "refId": "A"
         }
@@ -247,13 +247,13 @@
       "targets": [
         {
           "editorMode": "code",
-          "expr": "sum(container_memory_usage_bytes{container_label_com_docker_compose_project=\"recommendation-service\"}) by (name)",
-          "legendFormat": "{{name}}",
+          "expr": "sum by (job, uri) (rate(http_server_requests_seconds_count{status=~\"5..\"}[5m]))",
+          "legendFormat": "{{job}} {{uri}}",
           "range": true,
           "refId": "A"
         }
       ],
-      "title": "Container Memory Usage",
+      "title": "HTTP 5xx Rate by Service",
       "type": "timeseries"
     },
     {
@@ -281,12 +281,12 @@
       "targets": [
         {
           "editorMode": "code",
-          "expr": "{job=\"recommendation-service\"}",
+          "expr": "{job=~\"api-gateway|training-service|trains-service|recommendation-service\"}",
           "queryType": "range",
           "refId": "A"
         }
       ],
-      "title": "Recommendation Service Logs",
+      "title": "FitFlow Service Logs",
       "type": "logs"
     }
   ],
@@ -294,7 +294,7 @@
   "schemaVersion": 39,
   "style": "dark",
   "tags": [
-    "recommendation",
+    "fitflow",
     "monitoring",
     "prometheus",
     "loki"
@@ -308,7 +308,7 @@
   },
   "timepicker": {},
   "timezone": "",
-  "title": "Recommendation Service Overview",
+  "title": "FitFlow Service Overview",
   "uid": "rec-service-overview",
   "version": 1,
   "weekStart": ""
