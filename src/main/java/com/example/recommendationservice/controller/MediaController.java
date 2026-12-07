@@ -19,33 +19,61 @@ import java.security.NoSuchAlgorithmException;
 import java.util.HexFormat;
 import com.example.recommendationservice.storage.ObjectStorageService;
 import com.example.recommendationservice.storage.StoredObject;
+import com.example.recommendationservice.model.MediaUploadReceipt;
+import com.example.recommendationservice.repository.MediaUploadReceiptRepository;
 import org.springframework.beans.factory.annotation.Autowired;
+import java.time.Instant;
+import java.util.concurrent.ConcurrentHashMap;
 
 @RestController
 @RequestMapping("/api/v1/media")
 public class MediaController {
     private final Path storage;
     private final Optional<ObjectStorageService> objectStorage;
+    private final Optional<MediaUploadReceiptRepository> receiptRepository;
+    private final ConcurrentHashMap<String, MediaUploadReceipt> receiptFallback =
+            new ConcurrentHashMap<>();
 
     public MediaController(@Value("${fitflow.media.storage:/data/uploads}") String storage) throws IOException {
-        this(storage, Optional.empty());
+        this(storage, Optional.empty(), Optional.empty());
     }
 
     @Autowired
     public MediaController(@Value("${fitflow.media.storage:/data/uploads}") String storage,
-                           Optional<ObjectStorageService> objectStorage) throws IOException {
+                           Optional<ObjectStorageService> objectStorage,
+                           Optional<MediaUploadReceiptRepository> receiptRepository) throws IOException {
         this.storage = Paths.get(storage).toAbsolutePath().normalize();
         this.objectStorage = objectStorage;
+        this.receiptRepository = receiptRepository;
         if (objectStorage.isEmpty()) {
             Files.createDirectories(this.storage);
         }
     }
 
-    public ResponseEntity<Map<String, String>> upload(String userId, MultipartFile file) throws IOException {
-        return uploadInternal(userId, file, "PRIVATE");
+    public MediaController(String storage,
+                           Optional<ObjectStorageService> objectStorage) throws IOException {
+        this(storage, objectStorage, Optional.empty());
     }
 
-    private ResponseEntity<Map<String, String>> uploadInternal(String userId, MultipartFile file, String visibility) throws IOException {
+    public ResponseEntity<Map<String, String>> upload(String userId, MultipartFile file) throws IOException {
+        return uploadInternal(userId, file, "PRIVATE", null);
+    }
+
+    public ResponseEntity<Map<String, String>> upload(
+            String userId, MultipartFile file, String idempotencyKey) throws IOException {
+        validateIdempotencyKey(idempotencyKey);
+        return uploadInternal(userId, file, "PRIVATE", idempotencyKey);
+    }
+
+    public ResponseEntity<Map<String, String>> uploadPublic(
+            String userId, MultipartFile file, String idempotencyKey) throws IOException {
+        validateIdempotencyKey(idempotencyKey);
+        return uploadInternal(userId, file, "PUBLIC", idempotencyKey);
+    }
+
+    private ResponseEntity<Map<String, String>> uploadInternal(
+            String userId, MultipartFile file, String visibility, String idempotencyKey)
+            throws IOException {
         if (file.isEmpty() || file.getSize() > 25L * 1024 * 1024) {
             throw new IllegalArgumentException("File must be non-empty and no larger than 25 MB");
         }
@@ -54,32 +82,70 @@ public class MediaController {
         }
         String ownerPrefix = ownerPrefix(userId);
         String original = safeOriginalFilename(file.getOriginalFilename());
+        byte[] content = file.getBytes();
         String verifiedContentType;
-        try (InputStream validationStream = file.getInputStream()) {
+        try (InputStream validationStream = new java.io.ByteArrayInputStream(content)) {
             verifiedContentType = detectAllowedContentType(original, validationStream);
         }
         String normalizedVisibility = visibility.toUpperCase(Locale.ROOT);
-        String safeName = ownerPrefix + normalizedVisibility + "-" + UUID.randomUUID()
-                + extensionFor(verifiedContentType, original);
-        try (InputStream content = file.getInputStream()) {
-            if (objectStorage.isPresent()) {
-                objectStorage.get().upload(safeName, content, file.getSize(), verifiedContentType);
-            } else {
-                Files.copy(content, storage.resolve(safeName), StandardCopyOption.REPLACE_EXISTING);
+        String extension = extensionFor(verifiedContentType, original);
+        String payloadHash = payloadHash(
+                idempotencyKey, normalizedVisibility, original, content, verifiedContentType);
+        if (idempotencyKey != null) {
+            MediaUploadReceipt existing = findReceipt(ownerPrefix, idempotencyKey);
+            if (existing != null) {
+                if (!existing.getPayloadHash().equals(payloadHash)
+                        || !existing.getVisibility().equals(normalizedVisibility)) {
+                    throw new IllegalStateException(
+                            "Idempotency-Key is already used with a different media payload");
+                }
+                return createdResponse(existing.getObjectKey(), original,
+                        existing.getContentType(), existing.getVisibility());
             }
         }
-        return ResponseEntity.status(HttpStatus.CREATED).body(Map.of(
-                "url", "/api/v1/media/" + safeName,
-                "name", original,
-                "contentType", verifiedContentType,
-                "visibility", normalizedVisibility));
+        String safeName = buildObjectKey(
+                ownerPrefix, normalizedVisibility, idempotencyKey, payloadHash, extension);
+        if (idempotencyKey != null && objectStorage.isPresent()) {
+            Optional<StoredObject> alreadyStored =
+                    objectStorage.get().download(safeName);
+            if (alreadyStored.isPresent()) {
+                return persistUploadReceiptAndRespond(
+                        ownerPrefix, idempotencyKey, payloadHash, safeName,
+                        normalizedVisibility, verifiedContentType, original);
+            }
+        }
+        try (InputStream objectContent = new java.io.ByteArrayInputStream(content)) {
+            if (objectStorage.isPresent()) {
+                objectStorage.get().upload(safeName, objectContent, content.length, verifiedContentType);
+            } else {
+                Files.copy(objectContent, storage.resolve(safeName), StandardCopyOption.REPLACE_EXISTING);
+            }
+        }
+        if (idempotencyKey != null) {
+            return persistUploadReceiptAndRespond(
+                    ownerPrefix, idempotencyKey, payloadHash, safeName,
+                    normalizedVisibility, verifiedContentType, original);
+        }
+        return createdResponse(safeName, original, verifiedContentType, normalizedVisibility);
     }
 
     @PostMapping(consumes = MediaType.MULTIPART_FORM_DATA_VALUE)
     public ResponseEntity<Map<String, String>> upload(@RequestHeader("X-User-Id") String userId,
                                                        @RequestPart("file") MultipartFile file,
-                                                       @RequestHeader(value = "X-Media-Visibility", defaultValue = "PRIVATE") String visibility) throws IOException {
-        return uploadInternal(userId, file, visibility);
+                                                       @RequestHeader(value = "Idempotency-Key", required = false) String idempotencyKey)
+            throws IOException {
+        validateIdempotencyKey(idempotencyKey);
+        return uploadInternal(userId, file, "PRIVATE", idempotencyKey);
+    }
+
+    @PostMapping(value = "/public", consumes = MediaType.MULTIPART_FORM_DATA_VALUE)
+    public ResponseEntity<Map<String, String>> uploadPublic(
+            @RequestHeader("X-User-Id") String userId,
+            @RequestPart("file") MultipartFile file,
+            @RequestHeader(value = "Idempotency-Key", required = false) String idempotencyKey)
+            throws IOException {
+        validateIdempotencyKey(idempotencyKey);
+        return uploadInternal(userId, file, "PUBLIC", idempotencyKey);
     }
 
     @GetMapping("/{name:.+}")
@@ -153,9 +219,19 @@ public class MediaController {
 
     @DeleteMapping("/{name:.+}")
     public ResponseEntity<Void> delete(@RequestHeader("X-User-Id") String userId,
+                                       @RequestHeader(value = "X-User-Role", required = false) String role,
                                        @PathVariable String name) throws IOException {
+        return deleteInternal(userId, role, name);
+    }
+
+    public ResponseEntity<Void> delete(String userId, String name) throws IOException {
+        return deleteInternal(userId, null, name);
+    }
+
+    private ResponseEntity<Void> deleteInternal(
+            String userId, String role, String name) throws IOException {
         String safeName = Paths.get(name).getFileName().toString();
-        if (!safeName.startsWith(ownerPrefix(userId))) {
+        if (!"ADMIN".equalsIgnoreCase(role) && !safeName.startsWith(ownerPrefix(userId))) {
             return ResponseEntity.notFound().build();
         }
         if (objectStorage.isPresent()) {
@@ -193,6 +269,87 @@ public class MediaController {
             return "u-" + HexFormat.of().formatHex(digest) + "-";
         } catch (NoSuchAlgorithmException e) {
             throw new IllegalStateException("SHA-256 is unavailable", e);
+        }
+    }
+
+    private String buildObjectKey(String ownerPrefix, String visibility,
+                                   String idempotencyKey, String payloadHash,
+                                   String extension) {
+        if (idempotencyKey == null) {
+            return ownerPrefix + visibility + "-" + UUID.randomUUID() + extension;
+        }
+        try {
+            MessageDigest digest = MessageDigest.getInstance("SHA-256");
+            byte[] requestHash = digest.digest(
+                    (idempotencyKey + "\0" + payloadHash)
+                            .getBytes(StandardCharsets.UTF_8));
+            return ownerPrefix + visibility + "-" + HexFormat.of().formatHex(requestHash) + extension;
+        } catch (NoSuchAlgorithmException e) {
+            throw new IllegalStateException("SHA-256 is unavailable", e);
+        }
+    }
+
+    private String payloadHash(String idempotencyKey, String visibility, String originalName,
+                               byte[] content, String contentType) {
+        try {
+            MessageDigest digest = MessageDigest.getInstance("SHA-256");
+            digest.update((idempotencyKey == null ? "" : idempotencyKey).getBytes(StandardCharsets.UTF_8));
+            digest.update((byte) 0);
+            digest.update(visibility.getBytes(StandardCharsets.UTF_8));
+            digest.update((byte) 0);
+            digest.update(originalName.getBytes(StandardCharsets.UTF_8));
+            digest.update((byte) 0);
+            digest.update(contentType.getBytes(StandardCharsets.UTF_8));
+            digest.update((byte) 0);
+            digest.update(content);
+            return HexFormat.of().formatHex(digest.digest());
+        } catch (NoSuchAlgorithmException e) {
+            throw new IllegalStateException("SHA-256 is unavailable", e);
+        }
+    }
+
+    private MediaUploadReceipt findReceipt(String ownerPrefix, String idempotencyKey) {
+        if (receiptRepository.isPresent()) {
+            return receiptRepository.get()
+                    .findByOwnerHashAndIdempotencyKey(ownerPrefix, idempotencyKey)
+                    .orElse(null);
+        }
+        return receiptFallback.get(ownerPrefix + "\0" + idempotencyKey);
+    }
+
+    private ResponseEntity<Map<String, String>> persistUploadReceiptAndRespond(
+            String ownerPrefix, String idempotencyKey, String payloadHash,
+            String safeName, String visibility, String contentType, String originalName) {
+        MediaUploadReceipt receipt = new MediaUploadReceipt();
+        receipt.setReceiptId(ownerPrefix + ":" + idempotencyKey);
+        receipt.setOwnerHash(ownerPrefix);
+        receipt.setIdempotencyKey(idempotencyKey);
+        receipt.setPayloadHash(payloadHash);
+        receipt.setObjectKey(safeName);
+        receipt.setVisibility(visibility);
+        receipt.setContentType(contentType);
+        receipt.setCreatedAt(Instant.now());
+        if (receiptRepository.isPresent()) {
+            receiptRepository.get().save(receipt);
+        } else {
+            receiptFallback.putIfAbsent(ownerPrefix + "\0" + idempotencyKey, receipt);
+        }
+        return createdResponse(safeName, originalName, contentType, visibility);
+    }
+
+    private ResponseEntity<Map<String, String>> createdResponse(
+            String safeName, String originalName, String contentType, String visibility) {
+        return ResponseEntity.status(HttpStatus.CREATED).body(Map.of(
+                "url", "/api/v1/media/" + safeName,
+                "name", originalName,
+                "contentType", contentType,
+                "visibility", visibility));
+    }
+
+    private void validateIdempotencyKey(String idempotencyKey) {
+        if (idempotencyKey != null
+                && (!idempotencyKey.matches("[A-Za-z0-9._~-]{1,128}"))) {
+            throw new IllegalArgumentException("Invalid Idempotency-Key");
         }
     }
 

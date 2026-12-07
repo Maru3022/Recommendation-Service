@@ -1,6 +1,7 @@
 package com.example.recommendationservice.controller;
 
 import com.example.recommendationservice.model.ErrorResponse;
+import com.example.recommendationservice.storage.MediaStorageException;
 import jakarta.validation.ConstraintViolationException;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.http.HttpStatus;
@@ -35,6 +36,12 @@ public class GlobalExceptionHandler {
     public ResponseEntity<ErrorResponse> handleIllegalState(IllegalStateException ex) {
         log.warn("Illegal state: {}", ex.getMessage());
         return error(HttpStatus.CONFLICT, ex.getMessage());
+    }
+
+    @ExceptionHandler(MediaStorageException.class)
+    public ResponseEntity<ErrorResponse> handleMediaStorageException(MediaStorageException ex) {
+        log.warn("Media storage unavailable: {}", ex.getMessage());
+        return error(HttpStatus.SERVICE_UNAVAILABLE, "Media storage is temporarily unavailable");
     }
 
     @ExceptionHandler(ConstraintViolationException.class)

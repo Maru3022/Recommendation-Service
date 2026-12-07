@@ -112,6 +112,24 @@ class S3ObjectStorageServiceIT {
     }
 
     @Test
+    void repeatedUploadWithStableIdempotencyKeyDoesNotCreateAnOrphanObject() throws Exception {
+        MediaController media = new MediaController(
+                System.getProperty("java.io.tmpdir"),
+                Optional.of(storage));
+        byte[] png = new byte[]{(byte) 0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a};
+        MockMultipartFile file = new MockMultipartFile("file", "avatar.png", "image/png", png);
+
+        String firstUrl = media.upload("alice", file, "avatar-upload-1")
+                .getBody().get("url");
+        String retryUrl = media.upload("alice", file, "avatar-upload-1")
+                .getBody().get("url");
+
+        assertEquals(firstUrl, retryUrl);
+        String key = firstUrl.substring("/api/v1/media/".length());
+        assertTrue(storage.download(key).isPresent());
+    }
+
+    @Test
     void mediaKeysAreOwnerScopedAndAnotherOwnerCannotDeleteThem() throws Exception {
         MediaController media = new MediaController(
                 System.getProperty("java.io.tmpdir"),
