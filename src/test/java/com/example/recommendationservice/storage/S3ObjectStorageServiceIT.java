@@ -1,6 +1,8 @@
 package com.example.recommendationservice.storage;
 
 import com.example.recommendationservice.controller.MediaController;
+import com.example.recommendationservice.repository.MediaUploadReceiptRepository;
+import com.example.recommendationservice.service.MediaUploadRecoveryService;
 import org.junit.jupiter.api.AfterAll;
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.Test;
@@ -20,6 +22,9 @@ import software.amazon.awssdk.services.s3.model.CreateBucketRequest;
 import java.io.ByteArrayInputStream;
 import java.io.InputStream;
 import java.time.Duration;
+import java.time.Clock;
+import java.time.Instant;
+import java.time.ZoneOffset;
 import java.net.URI;
 import java.util.Optional;
 import java.util.UUID;
@@ -28,6 +33,7 @@ import static org.junit.jupiter.api.Assertions.assertArrayEquals;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNotEquals;
 import static org.junit.jupiter.api.Assertions.assertTrue;
+import static org.mockito.Mockito.*;
 import software.amazon.awssdk.services.s3.model.GetBucketLifecycleConfigurationRequest;
 
 @Testcontainers
@@ -127,6 +133,45 @@ class S3ObjectStorageServiceIT {
         assertEquals(firstUrl, retryUrl);
         String key = firstUrl.substring("/api/v1/media/".length());
         assertTrue(storage.download(key).isPresent());
+    }
+
+    @Test
+    void listsAndDeletesAnExpiredOrphanUpload() {
+        String key = "u-" + "0".repeat(64) + "-PRIVATE-" + "e".repeat(64) + ".png";
+        byte[] content = new byte[]{(byte) 0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a};
+        storage.upload(key, new ByteArrayInputStream(content), content.length, "image/png");
+
+        assertTrue(storage.listObjects("u-", null).objects().stream()
+                .anyMatch(object -> object.key().equals(key)));
+
+        MediaUploadReceiptRepository receipts = mock(MediaUploadReceiptRepository.class);
+        when(receipts.existsByObjectKey(key)).thenReturn(false);
+        MediaUploadRecoveryService recovery = new MediaUploadRecoveryService(
+                storage,
+                receipts,
+                Duration.ZERO,
+                Clock.fixed(Instant.now().plus(Duration.ofDays(1)), ZoneOffset.UTC));
+        recovery.cleanupOrphanedUploads();
+
+        assertTrue(storage.download(key).isEmpty());
+    }
+
+    @Test
+    void recoverySweeperRemovesExpiredOrphanFromSeaweedFs() {
+        String key = "u-" + "0".repeat(64) + "-PRIVATE-" + "e".repeat(64) + ".png";
+        byte[] content = new byte[]{(byte) 0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a};
+        storage.upload(key, new ByteArrayInputStream(content), content.length, "image/png");
+        MediaUploadReceiptRepository receipts = mock(MediaUploadReceiptRepository.class);
+        when(receipts.existsByObjectKey(key)).thenReturn(false);
+        MediaUploadRecoveryService recovery = new MediaUploadRecoveryService(
+                storage,
+                receipts,
+                Duration.ZERO,
+                Clock.fixed(Instant.now().plus(Duration.ofDays(1)), ZoneOffset.UTC));
+
+        recovery.cleanupOrphanedUploads();
+
+        assertTrue(storage.download(key).isEmpty());
     }
 
     @Test

@@ -9,3 +9,6 @@ CREATE TABLE IF NOT EXISTS media_upload_receipts (
     created_at TIMESTAMP WITH TIME ZONE NOT NULL,
     CONSTRAINT uk_media_upload_owner_key UNIQUE (owner_hash, idempotency_key)
 );
+
+CREATE INDEX IF NOT EXISTS idx_media_upload_receipt_object_key
+    ON media_upload_receipts (object_key);
