@@ -1,4 +1,5 @@
 import { api } from './ApiClient';
+import { createMediaIdempotencyKey, retryMediaUpload } from './mediaIdempotency.js';
 
 const toPost = ({ postId, ...post }) => ({ ...post, id: postId });
 const toFeed = (data) => ({
@@ -34,10 +35,14 @@ class FeedService {
     return data;
   }
 
-  static async uploadMedia(file) {
+  static async uploadMedia(file, idempotencyKey) {
     const body = new FormData();
     body.append('file', file);
-    const { data } = await api.post('/api/v1/media', body);
+    const stableKey = createMediaIdempotencyKey(idempotencyKey);
+    const request = () => api.post('/api/v1/media/public', body, {
+      headers: { 'Idempotency-Key': stableKey },
+    });
+    const { data } = await retryMediaUpload(request);
     return data;
   }
 

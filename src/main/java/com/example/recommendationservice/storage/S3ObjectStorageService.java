@@ -44,13 +44,17 @@ public class S3ObjectStorageService implements ObjectStorageService {
 
     @Override
     public void upload(String objectKey, InputStream content, long contentLength, String contentType) {
-        s3Client.putObject(
-                PutObjectRequest.builder()
-                        .bucket(bucket)
-                        .key(objectKey)
-                        .contentType(contentType)
-                        .build(),
-                RequestBody.fromInputStream(content, contentLength));
+        try {
+            s3Client.putObject(
+                    PutObjectRequest.builder()
+                            .bucket(bucket)
+                            .key(objectKey)
+                            .contentType(contentType)
+                            .build(),
+                    RequestBody.fromInputStream(content, contentLength));
+        } catch (SdkException e) {
+            throw new MediaStorageException("Media storage unavailable while uploading: " + objectKey, e);
+        }
     }
 
     @Override
@@ -71,18 +75,22 @@ public class S3ObjectStorageService implements ObjectStorageService {
             if (e.statusCode() == 404) {
                 return Optional.empty();
             }
-            throw new IllegalStateException("Cannot download object: " + objectKey, e);
+            throw new MediaStorageException("Cannot download object: " + objectKey, e);
         } catch (SdkException e) {
-            throw new IllegalStateException("Cannot download object: " + objectKey, e);
+            throw new MediaStorageException("Cannot download object: " + objectKey, e);
         }
     }
 
     @Override
     public void delete(String objectKey) {
-        s3Client.deleteObject(DeleteObjectRequest.builder()
-                .bucket(bucket)
-                .key(objectKey)
-                .build());
+        try {
+            s3Client.deleteObject(DeleteObjectRequest.builder()
+                    .bucket(bucket)
+                    .key(objectKey)
+                    .build());
+        } catch (SdkException e) {
+            throw new MediaStorageException("Media storage unavailable while deleting: " + objectKey, e);
+        }
     }
 
     public void applyLifecycle(int expireAfterDays) {
