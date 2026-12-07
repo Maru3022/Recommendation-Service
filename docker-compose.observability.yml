@@ -81,7 +81,7 @@ networks:
   recommendation-net:
     driver: bridge
   fitflow-local:
-    name: fitflow-local_default
+    name: ${FITFLOW_NETWORK_NAME:-fitflow-local_default}
     external: true
 
 volumes:
