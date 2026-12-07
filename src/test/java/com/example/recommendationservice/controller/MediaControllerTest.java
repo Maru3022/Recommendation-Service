@@ -50,7 +50,7 @@ class MediaControllerTest {
     }
 
     @Test
-    void uploadRecoversWhenReceiptPersistenceFailsAfterStoragePut() throws Exception {
+    void uploadRecoversAfterReceiptPersistenceFailureAndControllerRestart() throws Exception {
         ObjectStorageService objectStorage = mock(ObjectStorageService.class);
         MediaUploadReceiptRepository receipts = mock(MediaUploadReceiptRepository.class);
         AtomicInteger saves = new AtomicInteger();
@@ -74,7 +74,9 @@ class MediaControllerTest {
 
         assertThrows(DataAccessResourceFailureException.class,
                 () -> controller.upload("alice", file, "retry-after-db-failure"));
-        var retry = controller.upload("alice", file, "retry-after-db-failure");
+        MediaController restartedController = new MediaController(
+                storage.toString(), Optional.of(objectStorage), Optional.of(receipts));
+        var retry = restartedController.upload("alice", file, "retry-after-db-failure");
 
         assertEquals(201, retry.getStatusCode().value());
         verify(objectStorage, times(1)).upload(anyString(), any(InputStream.class), anyLong(), anyString());

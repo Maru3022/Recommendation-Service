@@ -10,6 +10,7 @@ import software.amazon.awssdk.services.s3.model.DeleteObjectRequest;
 import software.amazon.awssdk.services.s3.model.GetObjectRequest;
 import software.amazon.awssdk.services.s3.model.HeadObjectRequest;
 import software.amazon.awssdk.services.s3.model.PutObjectRequest;
+import software.amazon.awssdk.services.s3.model.ListObjectsV2Request;
 import software.amazon.awssdk.services.s3.model.S3Exception;
 import software.amazon.awssdk.services.s3.model.BucketLifecycleConfiguration;
 import software.amazon.awssdk.services.s3.model.LifecycleRule;
@@ -90,6 +91,26 @@ public class S3ObjectStorageService implements ObjectStorageService {
                     .build());
         } catch (SdkException e) {
             throw new MediaStorageException("Media storage unavailable while deleting: " + objectKey, e);
+        }
+    }
+
+    @Override
+    public StoredObjectPage listObjects(String prefix, String continuationToken) {
+        try {
+            var request = ListObjectsV2Request.builder()
+                            .bucket(bucket)
+                            .prefix(prefix)
+                            .continuationToken(continuationToken)
+                            .build();
+            var response = s3Client.listObjectsV2(request);
+            return new StoredObjectPage(
+                    response.contents().stream()
+                            .map(object -> new StoredObjectMetadata(
+                                    object.key(), object.lastModified()))
+                            .toList(),
+                    response.isTruncated() ? response.nextContinuationToken() : null);
+        } catch (SdkException e) {
+            throw new MediaStorageException("Cannot list media objects", e);
         }
     }
 

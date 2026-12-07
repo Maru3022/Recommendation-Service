@@ -9,4 +9,6 @@ public interface MediaUploadReceiptRepository
         extends JpaRepository<MediaUploadReceipt, String> {
     Optional<MediaUploadReceipt> findByOwnerHashAndIdempotencyKey(
             String ownerHash, String idempotencyKey);
+
+    boolean existsByObjectKey(String objectKey);
 }
