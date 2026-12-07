@@ -17,7 +17,7 @@ scrape_configs:
       - docker: {}
     relabel_configs:
       - source_labels: ["__meta_docker_container_label_com_docker_compose_project"]
-        regex: "^(fitflow-local|recommendation-service)$"
+        regex: "^(fitflow-local|recommendation-service|fitflow-smoke-[0-9a-f]{12})$"
         action: keep
       # Compose service name becomes Loki "job" label (e.g. recommendation-service)
       - source_labels: ["__meta_docker_container_label_com_docker_compose_service"]
