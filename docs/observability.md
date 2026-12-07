@@ -1,127 +1,117 @@
-# Observability (Grafana + Loki)
+# Local FitFlow observability
 
-This project ships a local observability stack for **metrics** (Prometheus) and **logs** (Loki + Promtail), with Grafana pre-provisioned as the entry point.
+This repository provides the Prometheus, Grafana, Loki, and Promtail portion of
+the local stack. The FitFlow Compose project supplies PostgreSQL, Redis, Kafka,
+Elasticsearch, Eureka, Gateway, business services, Jaeger, and the OTel
+Collector. The observability Compose file joins the existing
+`fitflow-local_default` network; it does not start or recreate FitFlow services.
 
-## Quick start (full stack)
+## Credentials and local-only bindings
 
-From the project root:
+Copy `.env.example` to `.env`. Set unique, randomly generated values for
+`RECOMMENDATION_POSTGRES_PASSWORD` (needed by the full Recommendation Compose
+file) and `GRAFANA_ADMIN_PASSWORD`. Keep `.env` untracked. A PowerShell-safe
+example for generating two independent values without printing them:
 
-```bash
-docker compose up -d
+```powershell
+$rng = [System.Security.Cryptography.RandomNumberGenerator]::Create()
+try {
+    $postgresBytes = New-Object byte[] 32
+    $grafanaBytes = New-Object byte[] 32
+    $rng.GetBytes($postgresBytes)
+    $rng.GetBytes($grafanaBytes)
+    $postgresPassword = [Convert]::ToBase64String($postgresBytes)
+    $grafanaPassword = [Convert]::ToBase64String($grafanaBytes)
+} finally {
+    $rng.Dispose()
+}
+if (-not (Test-Path .env)) { Copy-Item .env.example .env }
+Add-Content .env "RECOMMENDATION_POSTGRES_PASSWORD=$postgresPassword"
+Add-Content .env "GRAFANA_ADMIN_PASSWORD=$grafanaPassword"
+Remove-Variable postgresPassword, grafanaPassword, postgresBytes, grafanaBytes
 ```
 
-This starts PostgreSQL, Redis, Elasticsearch, Kafka, the Recommendation Service, and the observability stack (Loki, Promtail, Prometheus, Grafana).
+In the integrated setup, first create/start the FitFlow project and its
+`fitflow-local_default` network using its staged smoke instructions. Then, from
+this repository, start only the observability services:
 
-Optional: set `OPENAI_API_KEY` in a `.env` file (see `.env.example`) before starting if you need AI features.
-
-Wait until the app is healthy:
-
-```bash
-docker compose ps
-curl http://localhost:8026/actuator/health
+```powershell
+docker compose -f docker-compose.observability.yml --env-file .env up -d loki prometheus promtail grafana
 ```
 
-## Grafana access
+Grafana (`127.0.0.1:3000`) and Prometheus (`127.0.0.1:9090`) bind only to
+loopback. Loki has no host-published port and is reachable only by containers
+on its Docker network. Grafana authentication and signup restrictions remain
+enabled. Prometheus, Jaeger, and the Collector do not provide authentication;
+FitFlow publishes Jaeger/Collector ports only on loopback. Do not expose the
+Docker network or daemon API to untrusted clients.
 
-| Setting | Value |
-|---|---|
-| URL | http://localhost:3000 |
-| Username | `admin` |
-| Password | `admin` |
+Loki does not provide built-in HTTP authentication in this setup. Its
+single-tenant `auth_enabled` setting is not an authentication mechanism; Loki
+is therefore not published to the host and is reachable only over the local
+Compose network by Grafana and Promtail.
 
-Change the default password after first login if the stack is exposed beyond localhost.
+Promtail reads Docker container logs through the local Docker socket. Its
+discovery is restricted to the `fitflow-local` and `recommendation-service`
+Compose projects, it drops Linux capabilities, uses a read-only root
+filesystem, and has `no-new-privileges`. A read-only socket mount does not
+make Docker's API read-only; run this local-only component only where access
+to the Docker daemon is trusted.
 
-## Viewing logs
+## Targets, dashboards, and logs
 
-### Pre-built dashboards
+Prometheus scrapes `/actuator/prometheus` from `api-gateway:8075`,
+`training-service:8085`, `trains-service:8035`, and
+`recommendation-service:8026`, plus the OTel Collector's internal metrics at
+`otel-collector:8888`. The two FitFlow business services must expose the
+Prometheus Actuator endpoint; the local Compose environment restricts their
+management exposure to health, info, metrics, and Prometheus. A configured
+target is not evidence that it is live: use **Status → Targets** and require
+`UP` after startup.
 
-Open **Dashboards → Recommendation** in Grafana:
+Grafana provisions Prometheus and Loki datasources and two file dashboards:
 
-- **Recommendation Service Logs** — log volume, filters by level and `correlationId`
-- **Recommendation Service Overview** — metrics plus a live log panel
+- **FitFlow Service Overview**: target health, JVM heap, HTTP request rate,
+  application CPU, HTTP 5xx rate, and service logs.
+- **Recommendation Service Logs**: JSON log level, correlation ID, and trace ID
+  filters for Recommendation-Service.
 
-### Explore (ad-hoc queries)
-
-1. Open **Explore** (compass icon).
-2. Select the **Loki** datasource.
-3. Run LogQL, for example:
+Promtail labels streams with the Compose service (`job`), container name, and
+stream. It does not promote correlation or trace IDs to Loki labels, avoiding
+high-cardinality indexing. Recommendation-Service Docker-profile logs include
+`traceId`, `spanId`, `correlationId`, and `requestId` as JSON fields. For example:
 
 ```logql
-{job="recommendation-service"}
+{job="recommendation-service"} | json | traceId="TRACE_ID"
+{job="recommendation-service"} | json | correlationId="CORRELATION_ID"
+{job=~"api-gateway|training-service|trains-service|recommendation-service"}
 ```
 
-Parse JSON fields (correlation ID, level, logger):
+The Gateway logging pattern includes trace and span IDs. The local Compose
+configuration points Gateway and Recommendation-Service at OTLP. Training
+currently has a Zipkin exporter dependency while the shared Collector config
+accepts OTLP only and the FitFlow Compose file does not configure a Training
+trace-export endpoint; therefore no Training trace is claimed. These settings
+prepare some log/trace correlation, but only a live request followed by a
+matching Jaeger trace and Loki entry can prove it. Kafka/Temporal event tracing
+is not established by these HTTP-oriented settings.
 
-```logql
-{job="recommendation-service"} | json
+## Manual checks
+
+After startup, verify:
+
+```powershell
+Invoke-WebRequest http://127.0.0.1:3000/api/health
+Invoke-RestMethod http://127.0.0.1:9090/api/v1/targets
+docker compose -f docker-compose.observability.yml logs --tail 50 prometheus promtail loki grafana
 ```
 
-Filter errors only:
+Log queries are run through Grafana Explore using the Loki datasource. Use the
+Jaeger UI supplied by FitFlow at `http://127.0.0.1:16686`. These configuration
+checks do not replace live verification of target health, log ingestion,
+dashboards, trace propagation, or persistence across restarts.
 
-```logql
-{job="recommendation-service"} | json | level="ERROR"
-```
-
-Trace a single request:
-
-```logql
-{job="recommendation-service"} | json | correlationId="your-correlation-id-here"
-```
-
-## Log format
-
-When the `docker` or `prod` Spring profile is active, the app emits **JSON logs** to stdout (via Logback + Logstash encoder). Each line includes:
-
-- `timestamp`, `level`, `logger`, `message`
-- `correlationId` and `requestId` from `CorrelationIdFilter` (MDC)
-- `service` — application name
-
-Promtail ships container stdout to Loki. The Compose service name becomes the Loki `job` label (`recommendation-service`).
-
-Local `./mvnw spring-boot:run -Dspring-boot.run.profiles=dev` uses human-readable console logs instead.
-
-## Observability-only mode
-
-If you run the app locally (or only need monitoring containers):
-
-```bash
-docker compose -f docker-compose.observability.yml up -d
-```
-
-Prometheus scrapes `recommendation-service:8026` via `host-gateway`, so the app must listen on port **8026** on your machine.
-
-## Stack components
-
-| Service | Port | Role |
-|---|---|---|
-| Grafana | 3000 | UI, dashboards, Explore |
-| Loki | 3100 | Log storage and query API |
-| Promtail | — | Ships Docker container logs to Loki |
-| Prometheus | 9090 | Metrics scraping |
-| Alertmanager | 9093 | Alert routing (optional) |
-
-Config lives under `monitoring/`:
-
-- `monitoring/loki/loki-config.yml`
-- `monitoring/promtail/promtail-config.yml`
-- `monitoring/grafana/provisioning/` — datasources and dashboard loader
-- `monitoring/grafana/dashboards/` — JSON dashboards
-- `monitoring/prometheus/prometheus.yml` — scrape targets
-
-## Troubleshooting
-
-**No logs in Grafana**
-
-- Confirm Promtail is running: `docker compose ps promtail`
-- Generate traffic: `curl http://localhost:8026/actuator/health`
-- In Explore, widen the time range and try `{job=~".+"}` to see all containers
-
-**App container not healthy**
-
-- Check logs: `docker compose logs recommendation-service`
-- Elasticsearch and Kafka can take 1–2 minutes on first start
-
-**Prometheus target down (observability-only)**
-
-- Ensure the app is running on port 8026
-- On Linux, `host-gateway` maps to the host; on some setups you may need to set the scrape target to `host.docker.internal:8026` in `monitoring/prometheus/prometheus.yml`
+Observability data uses named volumes `recommendation-service_loki-data`,
+`recommendation-service_prometheus-data`, `recommendation-service_grafana-data`,
+and `recommendation-service_promtail-positions`. This project does not mount
+or alter FitFlow's PostgreSQL or Elasticsearch data volumes.
