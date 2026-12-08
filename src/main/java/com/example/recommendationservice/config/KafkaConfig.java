@@ -101,9 +101,13 @@ public class KafkaConfig {
         return new FixedBackOff(RETRY_INTERVAL_MS, MAX_RETRIES);
     }
 
+    static DefaultErrorHandler reliabilityErrorHandler() {
+        return new DefaultErrorHandler(reliabilityBackOff());
+    }
+
     <K, V> void configureReliability(ConcurrentKafkaListenerContainerFactory<K, V> factory) {
         factory.getContainerProperties().setAckMode(ContainerProperties.AckMode.MANUAL);
-        factory.setCommonErrorHandler(new DefaultErrorHandler(reliabilityBackOff()));
+        factory.setCommonErrorHandler(reliabilityErrorHandler());
     }
 
     private Map<String, Object> consumerProps() {
