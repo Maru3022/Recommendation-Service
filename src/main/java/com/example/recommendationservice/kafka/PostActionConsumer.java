@@ -10,6 +10,7 @@ import com.example.recommendationservice.service.UserProfileService;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.kafka.annotation.KafkaListener;
+import org.springframework.kafka.support.Acknowledgment;
 import org.springframework.stereotype.Component;
 
 import java.time.Instant;
@@ -30,11 +31,11 @@ public class PostActionConsumer {
             groupId = "${spring.kafka.consumer.group-id}",
             containerFactory = "postActionKafkaListenerContainerFactory"
     )
-    public void consume(PostActionEvent event) {
-        try {
+    public void consume(PostActionEvent event, Acknowledgment acknowledgment) {
             if (isIdempotentDuplicate(event)) {
                 log.debug("Duplicate action skipped: user={} post={} type={}",
                         event.getUserId(), event.getPostId(), event.getActionType());
+                acknowledgment.acknowledge();
                 return;
             }
 
@@ -48,9 +49,7 @@ public class PostActionConsumer {
 
             updateUserProfile(event);
             feedService.invalidateCache(event.getUserId());
-        } catch (Exception e) {
-            log.error("Failed to process post-action event: {}", e.getMessage());
-        }
+            acknowledgment.acknowledge();
     }
 
     private boolean isIdempotentDuplicate(PostActionEvent event) {

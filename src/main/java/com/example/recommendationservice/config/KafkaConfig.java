@@ -14,8 +14,11 @@ import org.springframework.kafka.config.ConcurrentKafkaListenerContainerFactory;
 import org.springframework.kafka.config.TopicBuilder;
 import org.springframework.kafka.core.ConsumerFactory;
 import org.springframework.kafka.core.DefaultKafkaConsumerFactory;
+import org.springframework.kafka.listener.ContainerProperties;
+import org.springframework.kafka.listener.DefaultErrorHandler;
 import org.springframework.kafka.support.serializer.ErrorHandlingDeserializer;
 import org.springframework.kafka.support.serializer.JsonDeserializer;
+import org.springframework.util.backoff.FixedBackOff;
 
 import java.util.HashMap;
 import java.util.Map;
@@ -54,6 +57,7 @@ public class KafkaConfig {
         ConcurrentKafkaListenerContainerFactory<String, PostCreatedEvent> factory =
                 new ConcurrentKafkaListenerContainerFactory<>();
         factory.setConsumerFactory(postCreatedConsumerFactory());
+        configureReliability(factory);
         return factory;
     }
 
@@ -71,6 +75,7 @@ public class KafkaConfig {
         ConcurrentKafkaListenerContainerFactory<String, PostActionEvent> factory =
                 new ConcurrentKafkaListenerContainerFactory<>();
         factory.setConsumerFactory(postActionConsumerFactory());
+        configureReliability(factory);
         return factory;
     }
 
@@ -85,7 +90,15 @@ public class KafkaConfig {
         ConcurrentKafkaListenerContainerFactory<String, TrainingCreatedEvent> factory =
                 new ConcurrentKafkaListenerContainerFactory<>();
         factory.setConsumerFactory(trainingCreatedConsumerFactory());
+        configureReliability(factory);
         return factory;
+    }
+
+    private <K, V> void configureReliability(
+            ConcurrentKafkaListenerContainerFactory<K, V> factory) {
+        factory.getContainerProperties().setAckMode(ContainerProperties.AckMode.MANUAL);
+        factory.setCommonErrorHandler(
+                new DefaultErrorHandler(new FixedBackOff(1000L, 3)));
     }
 
     private Map<String, Object> consumerProps() {
