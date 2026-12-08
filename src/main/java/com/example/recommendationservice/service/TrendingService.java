@@ -32,17 +32,26 @@ public class TrendingService {
     private final FeedProperties feedProperties;
 
     public List<PostDoc> getTrendingPosts(int limit) {
-        Set<Object> cached = redisTemplate.opsForZSet().reverseRange(TRENDING_KEY, 0, limit - 1);
-        if (cached != null && !cached.isEmpty()) {
-            List<String> ids = cached.stream().map(Object::toString).toList();
-            return postSearchRepository.findByIdIn(ids);
+        try {
+            Set<Object> cached = redisTemplate.opsForZSet().reverseRange(TRENDING_KEY, 0, limit - 1);
+            if (cached != null && !cached.isEmpty()) {
+                List<String> ids = cached.stream().map(Object::toString).toList();
+                return postSearchRepository.findByIdIn(ids);
+            }
+            return refreshAndReturn(limit);
+        } catch (Exception e) {
+            log.warn("Trending cache unavailable; falling back to recent posts: {}", e.getMessage());
+            return fetchRecentPosts(limit);
         }
-        return refreshAndReturn(limit);
     }
 
     @Scheduled(fixedDelay = 3600000)
     public void refreshTrending() {
-        refreshAndReturn(100);
+        try {
+            refreshAndReturn(100);
+        } catch (Exception e) {
+            log.warn("Failed to refresh trending cache; keeping feed available: {}", e.getMessage());
+        }
     }
 
     private List<PostDoc> refreshAndReturn(int limit) {
@@ -62,10 +71,19 @@ public class TrendingService {
 
         List<String> topIds = postIds.stream().limit(limit).toList();
         if (topIds.isEmpty()) {
+            return fetchRecentPosts(limit);
+        }
+        return postSearchRepository.findByIdIn(topIds);
+    }
+
+    private List<PostDoc> fetchRecentPosts(int limit) {
+        try {
             return postSearchRepository.findAll(
                     PageRequest.of(0, limit, Sort.by(Sort.Direction.DESC, "createdAt")))
                     .getContent();
+        } catch (Exception e) {
+            log.error("Failed to load recent posts while trending cache is unavailable", e);
+            return List.of();
         }
-        return postSearchRepository.findByIdIn(topIds);
     }
 }
