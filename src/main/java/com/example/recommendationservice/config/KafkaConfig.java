@@ -27,6 +27,9 @@ import java.util.Map;
 @Configuration
 public class KafkaConfig {
 
+    private static final long RETRY_INTERVAL_MS = 1_000L;
+    private static final long MAX_RETRIES = 3L;
+
     @Value("${spring.kafka.bootstrap-servers}")
     private String bootstrapServers;
 
@@ -94,11 +97,13 @@ public class KafkaConfig {
         return factory;
     }
 
-    private <K, V> void configureReliability(
-            ConcurrentKafkaListenerContainerFactory<K, V> factory) {
+    static FixedBackOff reliabilityBackOff() {
+        return new FixedBackOff(RETRY_INTERVAL_MS, MAX_RETRIES);
+    }
+
+    <K, V> void configureReliability(ConcurrentKafkaListenerContainerFactory<K, V> factory) {
         factory.getContainerProperties().setAckMode(ContainerProperties.AckMode.MANUAL);
-        factory.setCommonErrorHandler(
-                new DefaultErrorHandler(new FixedBackOff(1000L, 3)));
+        factory.setCommonErrorHandler(new DefaultErrorHandler(reliabilityBackOff()));
     }
 
     private Map<String, Object> consumerProps() {
