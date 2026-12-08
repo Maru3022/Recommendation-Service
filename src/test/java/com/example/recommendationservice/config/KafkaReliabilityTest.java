@@ -4,32 +4,25 @@ import com.example.recommendationservice.dto.PostCreatedEvent;
 import org.junit.jupiter.api.Test;
 import org.springframework.kafka.config.ConcurrentKafkaListenerContainerFactory;
 import org.springframework.kafka.listener.ContainerProperties;
-
-import java.lang.reflect.InvocationTargetException;
-import java.lang.reflect.Method;
+import org.springframework.kafka.listener.DefaultErrorHandler;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertInstanceOf;
 
 class KafkaReliabilityTest {
 
     @Test
-    void listenerReliabilityUsesManualAckAndBoundedErrorHandler() throws Exception {
+    void listenerReliabilityUsesManualAckAndThreeBoundedRetries() {
         KafkaConfig config = new KafkaConfig();
-        Method configure = KafkaConfig.class.getDeclaredMethod(
-                "configureReliability",
-                ConcurrentKafkaListenerContainerFactory.class);
-        configure.setAccessible(true);
-
         ConcurrentKafkaListenerContainerFactory<String, PostCreatedEvent> factory =
                 new ConcurrentKafkaListenerContainerFactory<>();
 
-        try {
-            configure.invoke(config, factory);
-        } catch (InvocationTargetException e) {
-            throw new RuntimeException(e);
-        }
+        config.configureReliability(factory);
 
         assertEquals(ContainerProperties.AckMode.MANUAL,
                 factory.getContainerProperties().getAckMode());
+        assertInstanceOf(DefaultErrorHandler.class, factory.getCommonErrorHandler());
+        assertEquals(1_000L, KafkaConfig.reliabilityBackOff().getInterval());
+        assertEquals(3L, KafkaConfig.reliabilityBackOff().getMaxAttempts());
     }
 }
