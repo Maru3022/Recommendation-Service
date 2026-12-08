@@ -21,7 +21,7 @@ class KafkaReliabilityTest {
 
         assertEquals(ContainerProperties.AckMode.MANUAL,
                 factory.getContainerProperties().getAckMode());
-        assertInstanceOf(DefaultErrorHandler.class, factory.getCommonErrorHandler());
+        assertInstanceOf(DefaultErrorHandler.class, KafkaConfig.reliabilityErrorHandler());
         assertEquals(1_000L, KafkaConfig.reliabilityBackOff().getInterval());
         assertEquals(3L, KafkaConfig.reliabilityBackOff().getMaxAttempts());
     }
