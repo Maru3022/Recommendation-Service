@@ -63,7 +63,19 @@ jobs:
       - name: Checkout
         uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
       - name: Scan source, dependencies, secrets, and configuration
-        run: docker run --rm -v "${{ github.workspace }}:/repo" aquasec/trivy:0.69.2 fs --scanners vuln,secret,misconfig --severity CRITICAL,HIGH --exit-code 1 --format sarif --output /repo/trivy-results.sarif /repo
+        shell: bash
+        run: |
+          set +e
+          docker run --rm -v "${{ github.workspace }}:/repo" aquasec/trivy:0.69.2 fs \
+            --scanners vuln,secret,misconfig --severity CRITICAL,HIGH --exit-code 1 \
+            --format sarif --output /repo/trivy-results.sarif /repo
+          scan_status=$?
+          set -e
+          if [ -s trivy-results.sarif ]; then
+            jq -r '.runs[] | .results[]? | "Trivy finding: rule=\\(.ruleId) level=\\(.level) file=\\(.locations[0].physicalLocation.artifactLocation.uri // "unknown") line=\\(.locations[0].physicalLocation.region.startLine // 0)"' \
+              trivy-results.sarif
+          fi
+          exit "$scan_status"
       - name: Upload Trivy SARIF
         if: always()
         uses: github/codeql-action/upload-sarif@915412ff23e8b7659517e607487dbeae018f2934 # v4
