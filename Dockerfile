@@ -10,8 +10,7 @@ RUN mvn -B -ntp -Dmaven.wagon.http.retryHandler.count=3 clean package -DskipTest
 FROM eclipse-temurin:21-jre-alpine
 WORKDIR /app
 RUN apk upgrade --no-cache && apk add --no-cache curl
-RUN addgroup -S spring && adduser -S spring -G spring
-COPY --from=build /app/target/*-exec.jar app.jar
-RUN chown spring:spring /app/app.jar
-USER spring
+RUN addgroup -S -g 10001 spring && adduser -S -D -H -u 10001 -G spring spring
+COPY --chown=10001:10001 --from=build /app/target/*-exec.jar app.jar
+USER 10001:10001
 ENTRYPOINT ["java", "-jar", "/app/app.jar"]
