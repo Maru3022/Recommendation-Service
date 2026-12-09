@@ -1,11 +1,12 @@
+import { beforeEach, expect, test, vi } from 'vitest';
 import FeedService from './FeedService';
 import { api } from './ApiClient';
 
-jest.mock('./ApiClient', () => ({
-  api: { get: jest.fn(), post: jest.fn(), delete: jest.fn() },
+vi.mock('./ApiClient', () => ({
+  api: { get: vi.fn(), post: vi.fn(), delete: vi.fn() },
 }));
 
-beforeEach(() => jest.clearAllMocks());
+beforeEach(() => vi.clearAllMocks());
 
 test.each([
   ['getPersonalizedFeed', '/api/v1/feed/personalized'],
