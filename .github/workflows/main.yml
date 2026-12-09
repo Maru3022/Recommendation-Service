@@ -1,7 +1,7 @@
 name: CI/CD
 on:
   pull_request:
-    branches: [main, fix/block4-kafka-reliability]
+    branches: [main, fix/block4-kafka-reliability, security/k8s-pod-hardening]
   push:
     branches: [main]
   workflow_dispatch:
