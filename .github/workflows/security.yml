@@ -72,7 +72,7 @@ jobs:
           scan_status=$?
           set -e
           if [ -s trivy-results.sarif ]; then
-            jq -r '.runs[] | .results[]? | "Trivy finding: rule=\\(.ruleId) level=\\(.level) file=\\(.locations[0].physicalLocation.artifactLocation.uri // "unknown") line=\\(.locations[0].physicalLocation.region.startLine // 0)"' \
+            jq -r '.runs[] | .results[]? | "Trivy finding: rule=\(.ruleId) level=\(.level) file=\(.locations[0].physicalLocation.artifactLocation.uri // "unknown") line=\(.locations[0].physicalLocation.region.startLine // 0)"' \
               trivy-results.sarif
           fi
           exit "$scan_status"
