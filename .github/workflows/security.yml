@@ -66,7 +66,7 @@ jobs:
         shell: bash
         run: |
           set +e
-          docker run --rm -v "${{ github.workspace }}:/repo" aquasec/trivy:0.69.2 fs \
+          docker run --rm -v "${{ github.workspace }}:/repo" aquasec/trivy:0.77.0 fs \
             --scanners vuln,secret,misconfig --severity CRITICAL,HIGH --exit-code 1 \
             --format json --output /repo/trivy-results.json /repo
           scan_status=$?
