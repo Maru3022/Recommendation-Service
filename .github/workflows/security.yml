@@ -4,7 +4,7 @@ on:
   pull_request:
     branches: [main, security/k8s-pod-hardening]
   push:
-    branches: [main]
+    branches: [main, security/upgrade-vulnerable-dependencies]
   schedule:
     - cron: '23 4 * * 1'
   workflow_dispatch:
