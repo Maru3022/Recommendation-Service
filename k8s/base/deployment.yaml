@@ -43,12 +43,11 @@ spec:
                 secretKeyRef:
                   name: fitflow-internal-secrets
                   key: INTERNAL_GATEWAY_SECRET
+            - name: JAVA_TOOL_OPTIONS
+              value: "-Djava.io.tmpdir=/tmp -XX:MaxRAMPercentage=75.0"
           ports:
             - name: http
               containerPort: 8080
-          env:
-            - name: JAVA_TOOL_OPTIONS
-              value: "-Djava.io.tmpdir=/tmp -XX:MaxRAMPercentage=75.0"
           envFrom:
             - configMapRef:
                 name: recommendation-service-config
