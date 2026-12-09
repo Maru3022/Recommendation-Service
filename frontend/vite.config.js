@@ -6,11 +6,7 @@ export default defineConfig(({ mode }) => {
   const env = loadEnv(mode, process.cwd(), '');
 
   return {
-    plugins: [react({ include: /\.[jt]sx?$/ })],
-    esbuild: {
-      loader: 'jsx',
-      include: /\.js$/,
-    },
+    plugins: [react()],
     server: {
       host: '0.0.0.0',
       port: 5000,
