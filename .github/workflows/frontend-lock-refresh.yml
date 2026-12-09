@@ -31,6 +31,9 @@ jobs:
             -v "$GITHUB_WORKSPACE/frontend:/workspace" \
             --workdir /workspace \
             node:24-alpine sh -ec '
+              # Rebuild the lockfile from the declared manifest so obsolete CRA-era
+              # packages cannot survive as orphaned lockfile entries.
+              rm -f package-lock.json
               npm install --package-lock-only --no-audit --no-fund
               npm ci --no-audit --no-fund
               npm test
