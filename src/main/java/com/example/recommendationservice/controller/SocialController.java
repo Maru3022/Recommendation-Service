@@ -26,7 +26,6 @@ import java.util.Set;
 @Validated
 @RequiredArgsConstructor
 @Slf4j
-@CrossOrigin(origins = {"http://localhost:3000", "http://localhost:8080"})
 @Tag(name = "Social Graph API", description = "Follow / unfollow and social graph queries")
 public class SocialController {
 
