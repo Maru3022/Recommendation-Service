@@ -30,6 +30,6 @@ class MediaControllerTest {
         MockMultipartFile file = new MockMultipartFile(
                 "file", "photo.png", "image/png", "<script>alert(1)</script>".getBytes());
 
-        assertThrows(IllegalArgumentException.class, () -> controller.upload(file));
+        assertThrows(IllegalArgumentException.class, () -> controller.upload(UUID.randomUUID().toString(), file));
     }
 }
