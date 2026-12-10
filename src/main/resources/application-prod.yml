@@ -121,6 +121,7 @@ server:
     enabled: true
     mime-types: application/json,application/xml,text/html,text/xml,text/plain
 
+# Actuator & Monitoring
 management:
   tracing:
     sampling:
@@ -128,9 +129,6 @@ management:
   otlp:
     tracing:
       endpoint: ${OTEL_EXPORTER_OTLP_TRACES_ENDPOINT}
-
-# Actuator & Monitoring
-management:
   endpoints:
     web:
       exposure:
