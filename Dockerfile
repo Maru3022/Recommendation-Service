@@ -16,6 +16,8 @@ RUN apt-get update \
     && rm -rf /var/lib/apt/lists/* \
     && groupadd --system --gid 10001 spring \
     && useradd --system --uid 10001 --gid spring --home-dir /app --shell /usr/sbin/nologin spring
+RUN mkdir -p /data/uploads/public /data/uploads/private \
+    && chown -R 10001:10001 /data/uploads
 
 COPY --chown=10001:10001 --from=build /app/target/*-exec.jar /app/app.jar
 
