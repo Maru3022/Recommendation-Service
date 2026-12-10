@@ -64,7 +64,7 @@ public class FeedRankingService {
      * Returns a hybrid-ranked, paginated feed for the given user.
      */
     public FeedResponse getPersonalizedFeed(String userId, int page, int size) {
-        log.debug("Building personalized feed for user={} page={} size={}", userId, page, size);
+        log.debug("Building personalized feed page={} size={}", page, size);
 
         // 1. Gather candidates
         List<PostDoc> candidates = gatherCandidates(userId, page, size);
@@ -203,7 +203,8 @@ public class FeedRankingService {
             return postSearchRepository.findByIdIn(new ArrayList<>(candidateIds))
                     .stream().limit(limit).collect(Collectors.toList());
         } catch (Exception e) {
-            log.error("Error in collaborative recommendations for user {}", userId, e);
+            log.error("Error in collaborative recommendations (errorType={})",
+                    e.getClass().getSimpleName());
             return Collections.emptyList();
         }
     }
@@ -239,7 +240,8 @@ public class FeedRankingService {
 
             return result.stream().limit(limit).collect(Collectors.toList());
         } catch (Exception e) {
-            log.error("Error in content-based recommendations for user {}", userId, e);
+            log.error("Error in content-based recommendations (errorType={})",
+                    e.getClass().getSimpleName());
             return Collections.emptyList();
         }
     }
@@ -263,7 +265,8 @@ public class FeedRankingService {
                     .map(SearchHit::getContent)
                     .collect(Collectors.toList());
         } catch (Exception e) {
-            log.error("Error gathering candidates for user {}", userId, e);
+            log.error("Error gathering feed candidates (errorType={})",
+                    e.getClass().getSimpleName());
             return Collections.emptyList();
         }
     }
@@ -308,7 +311,8 @@ public class FeedRankingService {
             }
             return scores;
         } catch (Exception e) {
-            log.warn("Failed to compute content scores for user {}: {}", userId, e.getMessage());
+            log.warn("Failed to compute content scores (errorType={})",
+                    e.getClass().getSimpleName());
             return Collections.emptyMap();
         }
     }
@@ -327,7 +331,8 @@ public class FeedRankingService {
             SearchHits<PostAction> hits = elasticsearchOperations.search(query, PostAction.class);
             return new HashSet<>(extractTermsBucketKeys(hits, "trending"));
         } catch (Exception e) {
-            log.warn("Failed to compute trending post ids: {}", e.getMessage());
+            log.warn("Failed to compute trending post ids (errorType={})",
+                    e.getClass().getSimpleName());
             return Collections.emptySet();
         }
     }
@@ -338,7 +343,8 @@ public class FeedRankingService {
                     .map(PostAction::getPostId)
                     .collect(Collectors.toSet());
         } catch (Exception e) {
-            log.warn("Failed to get interacted post ids for user {}: {}", userId, e.getMessage());
+            log.warn("Failed to get interacted post ids (errorType={})",
+                    e.getClass().getSimpleName());
             return Collections.emptySet();
         }
     }
@@ -359,7 +365,8 @@ public class FeedRankingService {
                     .map(Map.Entry::getKey)
                     .collect(Collectors.toList());
         } catch (Exception e) {
-            log.warn("Failed to find similar users for {}: {}", userId, e.getMessage());
+            log.warn("Failed to find similar users (errorType={})",
+                    e.getClass().getSimpleName());
             return Collections.emptyList();
         }
     }
@@ -369,7 +376,8 @@ public class FeedRankingService {
             Pageable pageable = PageRequest.of(0, limit);
             return postSearchRepository.findAll(pageable).getContent();
         } catch (Exception e) {
-            log.warn("Failed to fetch recent posts: {}", e.getMessage());
+            log.warn("Failed to fetch recent posts (errorType={})",
+                    e.getClass().getSimpleName());
             return Collections.emptyList();
         }
     }
@@ -404,7 +412,8 @@ public class FeedRankingService {
             }
             return keys;
         } catch (Exception e) {
-            log.warn("Failed to extract terms bucket keys for {}: {}", aggName, e.getMessage());
+            log.warn("Failed to extract terms bucket keys for {} (errorType={})",
+                    aggName, e.getClass().getSimpleName());
             return Collections.emptyList();
         }
     }

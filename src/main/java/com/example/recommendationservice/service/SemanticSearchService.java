@@ -47,7 +47,7 @@ public class SemanticSearchService {
             List<PostDoc> posts = performKnnSearch(queryEmbedding, limit);
 
             if (posts.isEmpty()) {
-                log.warn("kNN returned no results for query '{}', falling back to multi_match", userQuery);
+                log.warn("kNN returned no results, falling back to multi_match");
                 posts = performFallbackSearch(userQuery, limit);
             }
             posts = visibilityPolicy.visibleTo(posts, userId);
@@ -59,7 +59,8 @@ public class SemanticSearchService {
                     .build();
 
         } catch (Exception e) {
-            log.error("Error in semantic search, falling back", e);
+            log.error("Error in semantic search, falling back (errorType={})",
+                    e.getClass().getSimpleName());
             List<PostDoc> posts = performFallbackSearch(userQuery, limit);
             posts = visibilityPolicy.visibleTo(posts, userId);
             return SearchResponse.builder()
@@ -99,7 +100,7 @@ public class SemanticSearchService {
             log.info("kNN search returned {} posts", posts.size());
             return posts;
         } catch (Exception e) {
-            log.error("kNN search failed: {}", e.getMessage());
+            log.error("kNN search failed (errorType={})", e.getClass().getSimpleName());
             return List.of();
         }
     }
@@ -121,7 +122,7 @@ public class SemanticSearchService {
                     .map(SearchHit::getContent)
                     .collect(Collectors.toList());
         } catch (Exception e) {
-            log.error("Fallback search failed: {}", e.getMessage());
+            log.error("Fallback search failed (errorType={})", e.getClass().getSimpleName());
             return List.of();
         }
     }
@@ -149,7 +150,8 @@ public class SemanticSearchService {
                     .call()
                     .content();
         } catch (Exception e) {
-            log.error("Failed to generate AI explanation: {}", e.getMessage());
+            log.error("Failed to generate AI explanation (errorType={})",
+                    e.getClass().getSimpleName());
             return "Showing posts relevant to your query.";
         }
     }

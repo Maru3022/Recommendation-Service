@@ -55,7 +55,7 @@ public class PostService {
                 .ifPresent(post::setEmbedding);
 
         PostDoc saved = postSearchRepository.save(post);
-        log.info("Created post {} by author {}", saved.getId(), saved.getAuthorId());
+        log.info("Post created");
         return saved;
     }
 
@@ -91,7 +91,7 @@ public class PostService {
                 .filter(p -> p.getAuthorId().equals(requestingUserId))
                 .map(p -> {
                     postSearchRepository.deleteById(postId);
-                    log.info("Deleted post {} by author {}", postId, requestingUserId);
+                    log.info("Deleted post");
                     return true;
                 })
                 .orElse(false);

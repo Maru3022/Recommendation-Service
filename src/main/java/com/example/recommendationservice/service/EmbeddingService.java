@@ -70,7 +70,7 @@ public class EmbeddingService {
             }
             return Optional.empty();
         } catch (Exception e) {
-            log.error("Failed to generate embedding for {}: {}", label, e.getMessage());
+            log.error("Failed to generate embedding (errorType={})", e.getClass().getSimpleName());
             return Optional.empty();
         }
     }

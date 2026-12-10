@@ -50,7 +50,7 @@ public class PostController {
             @RequestHeader("X-User-Id") String userId,
             @Valid @RequestBody CreatePostRequest request) {
         request.setAuthorId(userId);
-        log.info("Create post | author={} type={}", request.getAuthorId(), request.getPostType());
+        log.info("Creating post");
         PostDoc post = postService.createPost(request);
         return ResponseEntity.status(HttpStatus.CREATED).body(post);
     }
@@ -112,7 +112,7 @@ public class PostController {
             @RequestHeader("X-User-Id") String userId,
             @Valid @RequestBody TrackActionRequest request) {
         request.setUserId(userId);
-        log.info("Track action | post={} user={} type={}", postId, request.getUserId(), request.getActionType());
+        log.info("Tracking post action");
         PostAction action = postActionService.trackAction(postId, request.getUserId(), request.getActionType());
         return ResponseEntity.ok(action);
     }
@@ -125,7 +125,7 @@ public class PostController {
     public ResponseEntity<List<PostAction>> getUserHistory(
             @RequestHeader("X-User-Id") String userId) {
 
-        log.info("Action history request | user={}", userId);
+        log.info("Processing action history request");
         return ResponseEntity.ok(postActionService.getUserActionHistory(userId));
     }
 }

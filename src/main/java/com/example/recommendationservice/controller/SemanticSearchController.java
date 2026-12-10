@@ -33,7 +33,7 @@ public class SemanticSearchController {
     @PostMapping("/search")
     public ResponseEntity<SearchResponse> search(@RequestHeader("X-User-Id") String userId,
                                                  @Valid @RequestBody SearchRequest request) {
-        log.info("Semantic search | user={} query='{}'", userId, request.getQuery());
+        log.info("Processing semantic search request");
         SearchResponse response = semanticSearchService.searchByQuery(
                 request.getQuery(), userId, 10);
         return ResponseEntity.ok(response);

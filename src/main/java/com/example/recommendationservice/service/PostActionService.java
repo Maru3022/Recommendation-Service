@@ -56,7 +56,7 @@ public class PostActionService {
                 .build();
 
         postActionRepository.save(action);
-        log.debug("Tracked action {} for user {} on post {}", actionType, userId, postId);
+        log.debug("Tracked post action");
 
         updateUserPreferences(postId, userId, actionType);
         return action;
@@ -121,7 +121,8 @@ public class PostActionService {
             }
 
         } catch (Exception e) {
-            log.warn("Failed to update preferences for user {} on post {}: {}", userId, postId, e.getMessage());
+            log.warn("Failed to update post preferences (errorType={})",
+                    e.getClass().getSimpleName());
         }
     }
 
@@ -139,10 +140,11 @@ public class PostActionService {
 
             if (topCategory != null) {
                 redisTemplate.opsForValue().set("user:" + userId + ":fav_category", topCategory.toString());
-                log.debug("Updated fav_category for user {}: {}", userId, topCategory);
+                log.debug("Updated favorite category preference");
             }
         } catch (Exception e) {
-            log.warn("Failed to update fav_category for user {}: {}", userId, e.getMessage());
+            log.warn("Failed to update favorite category preference (errorType={})",
+                    e.getClass().getSimpleName());
         }
     }
 
@@ -168,9 +170,10 @@ public class PostActionService {
             }
 
             redisTemplate.opsForValue().set(key, updated);
-            log.debug("Updated interest embedding for user {}", userId);
+            log.debug("Updated interest embedding");
         } catch (Exception e) {
-            log.warn("Failed to update interest embedding for user {}: {}", userId, e.getMessage());
+            log.warn("Failed to update interest embedding (errorType={})",
+                    e.getClass().getSimpleName());
         }
     }
 
