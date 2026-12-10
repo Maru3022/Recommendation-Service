@@ -4,7 +4,7 @@ spring:
   
   datasource:
     url: ${SPRING_DATASOURCE_URL:jdbc:postgresql://postgres:5432/recommendation_db}
-    username: ${SPRING_DATASOURCE_USERNAME:recommendation_user}
+    username: ${SPRING_DATASOURCE_USERNAME}
     password: ${SPRING_DATASOURCE_PASSWORD}
     hikari:
       maximum-pool-size: 20
@@ -128,7 +128,7 @@ management:
       probability: ${MANAGEMENT_TRACING_SAMPLING_PROBABILITY:0.1}
   otlp:
     tracing:
-      endpoint: ${OTEL_EXPORTER_OTLP_TRACES_ENDPOINT}
+      endpoint: ${OTEL_EXPORTER_OTLP_TRACES_ENDPOINT:http://localhost:4318/v1/traces}
   endpoints:
     web:
       exposure:
