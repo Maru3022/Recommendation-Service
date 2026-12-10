@@ -6,6 +6,7 @@ import org.springframework.core.io.UrlResource;
 import org.springframework.http.*;
 import org.springframework.web.bind.annotation.*;
 import org.springframework.web.multipart.MultipartFile;
+import org.springframework.web.server.ResponseStatusException;
 
 import java.io.IOException;
 import java.nio.file.*;
@@ -20,19 +21,34 @@ public class MediaController {
 
     public MediaController(@Value("${fitflow.media.storage:/data/uploads}") String storage) throws IOException {
         this.storage = Paths.get(storage).toAbsolutePath().normalize();
-        Files.createDirectories(this.storage);
+        Files.createDirectories(this.storage.resolve("public"));
+        Files.createDirectories(this.storage.resolve("private"));
     }
 
     @PostMapping(consumes = MediaType.MULTIPART_FORM_DATA_VALUE)
-    public ResponseEntity<Map<String, String>> upload(@RequestPart("file") MultipartFile file) throws IOException {
+    public ResponseEntity<Map<String, String>> upload(
+            @RequestHeader("X-User-Id") String userId,
+            @RequestPart("file") MultipartFile file) throws IOException {
+        String ownerId = canonicalUserId(userId);
         if (file.isEmpty() || file.getSize() > 25L * 1024 * 1024) {
             throw new IllegalArgumentException("File must be non-empty and no larger than 25 MB");
         }
-        String original = file.getOriginalFilename() == null ? "file" : Paths.get(file.getOriginalFilename()).getFileName().toString();
+        String original = file.getOriginalFilename() == null
+                ? "file"
+                : Paths.get(file.getOriginalFilename()).getFileName().toString();
         byte[] content = file.getBytes();
         String verifiedContentType = detectAllowedContentType(original, content);
         String safeName = UUID.randomUUID() + "-" + original.replaceAll("[^a-zA-Z0-9._-]", "_");
-        Files.write(storage.resolve(safeName), content, StandardOpenOption.CREATE_NEW);
+        boolean publicAsset = isPublicAssetContentType(verifiedContentType);
+        Path directory = publicAsset
+                ? storage.resolve("public").normalize()
+                : storage.resolve("private").resolve(ownerId).normalize();
+        Files.createDirectories(directory);
+        Path destination = directory.resolve(safeName).normalize();
+        if (!destination.startsWith(directory)) {
+            throw new IllegalArgumentException("Invalid file path");
+        }
+        Files.write(destination, content, StandardOpenOption.CREATE_NEW);
         return ResponseEntity.status(HttpStatus.CREATED).body(Map.of(
                 "url", "/api/v1/media/" + safeName,
                 "name", original,
@@ -40,16 +56,87 @@ public class MediaController {
     }
 
     @GetMapping("/{name:.+}")
-    public ResponseEntity<Resource> download(@PathVariable String name) throws IOException {
-        Path file = storage.resolve(Paths.get(name).getFileName().toString()).normalize();
-        if (!file.startsWith(storage) || !Files.exists(file)) return ResponseEntity.notFound().build();
+    public ResponseEntity<Resource> download(
+            @PathVariable String name,
+            @RequestHeader(value = "X-User-Id", required = false) String userId) throws IOException {
+        String safeName = Paths.get(name).getFileName().toString();
+        if (safeName.isBlank() || !safeName.equals(name)) {
+            return ResponseEntity.notFound().build();
+        }
+
+        boolean publicAsset = isPublicAssetName(safeName);
+        Path file;
+        if (publicAsset) {
+            Path publicDirectory = storage.resolve("public").normalize();
+            file = publicDirectory.resolve(safeName).normalize();
+            if (!file.startsWith(publicDirectory)) {
+                return ResponseEntity.notFound().build();
+            }
+            // Read-only compatibility for legacy public image/video files stored before per-user isolation.
+            if (!Files.exists(file)) {
+                Path legacyFile = storage.resolve(safeName).normalize();
+                if (legacyFile.startsWith(storage) && Files.exists(legacyFile)) {
+                    file = legacyFile;
+                }
+            }
+        } else {
+            if (userId == null || userId.isBlank()) {
+                throw new ResponseStatusException(HttpStatus.UNAUTHORIZED, "Authentication is required");
+            }
+            String ownerId;
+            try {
+                ownerId = canonicalUserId(userId);
+            } catch (IllegalArgumentException exception) {
+                throw new ResponseStatusException(HttpStatus.UNAUTHORIZED, "Invalid user identity");
+            }
+            Path privateRoot = storage.resolve("private").normalize();
+            Path userDirectory = privateRoot.resolve(ownerId).normalize();
+            file = userDirectory.resolve(safeName).normalize();
+            if (!userDirectory.startsWith(privateRoot) || !file.startsWith(userDirectory)) {
+                return ResponseEntity.notFound().build();
+            }
+        }
+
+        if (!Files.exists(file) || !Files.isRegularFile(file)) {
+            return ResponseEntity.notFound().build();
+        }
         String contentType = Files.probeContentType(file);
-        return ResponseEntity.ok()
-                .contentType(MediaType.parseMediaType(contentType == null ? MediaType.APPLICATION_OCTET_STREAM_VALUE : contentType))
-                .header(HttpHeaders.CONTENT_DISPOSITION, "attachment; filename=\"" + file.getFileName() + "\"")
+        ResponseEntity.BodyBuilder response = ResponseEntity.ok()
+                .contentType(MediaType.parseMediaType(
+                        contentType == null ? MediaType.APPLICATION_OCTET_STREAM_VALUE : contentType))
+                .header(HttpHeaders.CONTENT_DISPOSITION,
+                        "attachment; filename=\"" + file.getFileName() + "\"")
                 .header("X-Content-Type-Options", "nosniff")
-                .header("Content-Security-Policy", "default-src 'none'; sandbox")
-                .body(new UrlResource(file.toUri()));
+                .header("Content-Security-Policy", "default-src 'none'; sandbox");
+        if (publicAsset) {
+            response.header(HttpHeaders.CACHE_CONTROL, "public, max-age=86400");
+        } else {
+            response.header(HttpHeaders.CACHE_CONTROL, "private, no-store");
+        }
+        return response.body(new UrlResource(file.toUri()));
+    }
+
+    private String canonicalUserId(String userId) {
+        try {
+            UUID parsed = UUID.fromString(userId);
+            if (!parsed.toString().equalsIgnoreCase(userId)) {
+                throw new IllegalArgumentException("User identity must be a canonical UUID");
+            }
+            return parsed.toString();
+        } catch (RuntimeException exception) {
+            throw new IllegalArgumentException("Invalid user identity", exception);
+        }
+    }
+
+    private boolean isPublicAssetContentType(String contentType) {
+        return contentType.startsWith("image/") || contentType.startsWith("video/");
+    }
+
+    private boolean isPublicAssetName(String name) {
+        String lower = name.toLowerCase(Locale.ROOT);
+        return lower.endsWith(".jpg") || lower.endsWith(".jpeg")
+                || lower.endsWith(".png") || lower.endsWith(".webp")
+                || lower.endsWith(".mp4") || lower.endsWith(".webm");
     }
 
     private String detectAllowedContentType(String originalName, byte[] content) {
