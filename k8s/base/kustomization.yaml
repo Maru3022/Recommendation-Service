@@ -8,6 +8,7 @@ commonLabels:
 
 resources:
   - deployment.yaml
+  - network-policy.yaml
   - media-pvc.yaml
   - service.yaml
   - hpa.yaml
