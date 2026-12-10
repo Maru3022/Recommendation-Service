@@ -28,7 +28,6 @@ import java.util.List;
 @Validated
 @RequiredArgsConstructor
 @Slf4j
-@CrossOrigin(origins = {"http://localhost:3000", "http://localhost:8080"})
 @Tag(name = "Post API", description = "Create, retrieve, delete posts and track user interactions")
 public class PostController {
 
