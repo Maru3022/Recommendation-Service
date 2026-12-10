@@ -17,7 +17,6 @@ import org.springframework.web.bind.annotation.*;
 @RequestMapping("/api/v1/search")
 @RequiredArgsConstructor
 @Slf4j
-@CrossOrigin(origins = {"http://localhost:3000", "http://localhost:8080"})
 @Tag(name = "Semantic Search API", description = "Natural-language search over posts using kNN embeddings and LLM explanation")
 public class SemanticSearchController {
 
