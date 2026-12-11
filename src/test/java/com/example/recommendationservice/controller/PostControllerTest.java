@@ -20,6 +20,7 @@ import java.util.Optional;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
 @ExtendWith(MockitoExtension.class)
@@ -104,17 +105,20 @@ class PostControllerTest {
 
     @Test
     void trackAction_returnsTrackedAction() {
-        TrackActionRequest request = new TrackActionRequest("user1", "LIKE");
+        TrackActionRequest request = new TrackActionRequest("attacker-controlled-id", "LIKE");
         PostAction action = PostAction.builder()
                 .userId("user1")
                 .postId("post1")
                 .actionType(PostAction.ActionType.LIKE)
                 .build();
-        when(postActionService.trackAction("post1", "user1", "LIKE")).thenReturn(action);
+        when(postActionService.trackAction("user1", "post1", "LIKE")).thenReturn(action);
 
         ResponseEntity<PostAction> result = postController.trackAction("post1", "user1", request);
 
         assertThat(result.getBody()).isNotNull();
         assertThat(result.getBody().getActionType()).isEqualTo(PostAction.ActionType.LIKE);
+        assertThat(result.getBody().getUserId()).isEqualTo("user1");
+        assertThat(result.getBody().getPostId()).isEqualTo("post1");
+        verify(postActionService).trackAction("user1", "post1", "LIKE");
     }
 }
