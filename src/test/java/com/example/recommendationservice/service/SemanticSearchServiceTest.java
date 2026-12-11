@@ -59,8 +59,9 @@ class SemanticSearchServiceTest {
     @Test
     void externalProcessingDisabled_keepsQueryAndPostDataInsideFitFlow() {
         ReflectionTestUtils.setField(semanticSearchService, "externalProcessingEnabled", false);
+        SearchHits<PostDoc> searchHits = searchHitsFor(testPost);
         when(elasticsearchOperations.search(any(Query.class), eq(PostDoc.class)))
-                .thenReturn(searchHitsFor(testPost));
+                .thenReturn(searchHits);
 
         SearchResponse result = semanticSearchService.searchByQuery(
                 "a sensitive query about my health", "user1", 10);
