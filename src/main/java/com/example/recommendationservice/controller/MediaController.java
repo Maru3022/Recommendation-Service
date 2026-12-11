@@ -61,6 +61,11 @@ public class MediaController {
                 "contentType", verifiedContentType));
     }
 
+    // Keeps direct unit-test and internal callers private by default; HTTP callers use the explicit query parameter.
+    public ResponseEntity<Map<String, String>> upload(String userId, MultipartFile file) throws IOException {
+        return upload(userId, "PRIVATE", file);
+    }
+
     @GetMapping("/{name:.+}")
     public ResponseEntity<Resource> download(
             @PathVariable String name,
