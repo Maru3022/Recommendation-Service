@@ -37,19 +37,43 @@ class MediaControllerSecurityTest {
     }
 
     @Test
-    void imageAssetsRemainPublicForFeedRendering() throws Exception {
+    void imageUploadsArePrivateByDefaultAndOwnerOnly() throws Exception {
         String ownerId = UUID.randomUUID().toString();
+        String otherUserId = UUID.randomUUID().toString();
         var controller = new MediaController(temporaryDirectory.toString());
         byte[] pngHeader = new byte[]{
                 (byte) 0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a
         };
         var upload = new MockMultipartFile("file", "post-image.png", "image/png", pngHeader);
 
+        // The overload used here intentionally defaults to PRIVATE.
         var uploaded = controller.upload(ownerId, upload);
         String url = uploaded.getBody().get("url");
         String name = url.substring(url.lastIndexOf('/') + 1);
 
-        assertEquals(200, controller.download(name, null).getStatusCode().value());
+        assertEquals(200, controller.download(name, ownerId).getStatusCode().value());
+        assertEquals(404, controller.download(name, otherUserId).getStatusCode().value());
+        assertThrows(ResponseStatusException.class, () -> controller.download(name, null));
+        assertTrue(temporaryDirectory.resolve("private").resolve(ownerId).resolve(name).toFile().exists());
+        assertTrue(!temporaryDirectory.resolve("public").resolve(name).toFile().exists());
+    }
+
+    @Test
+    void explicitlyPublicImageCanBeReadOnlyByAuthenticatedUsers() throws Exception {
+        String ownerId = UUID.randomUUID().toString();
+        String otherUserId = UUID.randomUUID().toString();
+        var controller = new MediaController(temporaryDirectory.toString());
+        byte[] pngHeader = new byte[]{
+                (byte) 0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a
+        };
+        var upload = new MockMultipartFile("file", "post-image.png", "image/png", pngHeader);
+
+        var uploaded = controller.upload(ownerId, "PUBLIC", upload);
+        String url = uploaded.getBody().get("url");
+        String name = url.substring(url.lastIndexOf('/') + 1);
+
+        assertEquals(200, controller.download(name, otherUserId).getStatusCode().value());
+        assertThrows(ResponseStatusException.class, () -> controller.download(name, null));
         assertTrue(temporaryDirectory.resolve("public").resolve(name).toFile().exists());
     }
 
