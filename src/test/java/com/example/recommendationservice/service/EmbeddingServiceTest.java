@@ -27,7 +27,7 @@ class EmbeddingServiceTest {
 
     @org.junit.jupiter.api.BeforeEach
     void enableEmbeddings() {
-        ReflectionTestUtils.setField(embeddingService, "embeddingsEnabled", true);
+        ReflectionTestUtils.setField(embeddingService, "externalProcessingEnabled", true);
     }
 
     @Test
@@ -43,6 +43,26 @@ class EmbeddingServiceTest {
     }
 
     @Test
+    void externalProcessingDisabled_neverCallsOpenAi() {
+        ReflectionTestUtils.setField(embeddingService, "externalProcessingEnabled", false);
+
+        assertThat(embeddingService.generateEmbeddingForQuery("sensitive query")).isEmpty();
+        verifyNoInteractions(embeddingModel);
+    }
+
+    @Test
+    void generateEmbeddingForPost_neverSendsPrivatePostContent() {
+        PostDoc privatePost = PostDoc.builder()
+                .id("private-post")
+                .text("private user content")
+                .visibility("PRIVATE")
+                .build();
+
+        assertThat(embeddingService.generateEmbeddingForPost(privatePost)).isEmpty();
+        verifyNoInteractions(embeddingModel);
+    }
+
+    @Test
     void generateEmbeddingForPost_returnsEmbeddingVector() {
         PostDoc post = PostDoc.builder()
                 .id("post1")
@@ -50,6 +70,7 @@ class EmbeddingServiceTest {
                 .postType("WORKOUT_COMPLETED")
                 .category("FITNESS")
                 .tags(List.of("cardio"))
+                .visibility("PUBLIC")
                 .build();
 
         org.springframework.ai.embedding.Embedding embedding =
