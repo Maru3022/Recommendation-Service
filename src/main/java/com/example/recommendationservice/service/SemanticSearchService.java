@@ -52,7 +52,7 @@ public class SemanticSearchService {
             }
             posts = visibilityPolicy.visibleTo(posts, userId);
 
-            String explanation = generateAiExplanation(userQuery, posts);
+            String explanation = generateAiExplanation(userQuery, publicPostsOnly(posts));
             return SearchResponse.builder()
                     .aiExplanation(explanation)
                     .posts(posts)
@@ -73,6 +73,13 @@ public class SemanticSearchService {
     // -------------------------------------------------------------------------
     // Private helpers
     // -------------------------------------------------------------------------
+
+    private List<PostDoc> publicPostsOnly(List<PostDoc> posts) {
+        return posts.stream()
+                .filter(post -> post.getVisibility() != null
+                        && "PUBLIC".equalsIgnoreCase(post.getVisibility()))
+                .toList();
+    }
 
     private List<PostDoc> performKnnSearch(float[] queryEmbedding, int limit) {
         try {
