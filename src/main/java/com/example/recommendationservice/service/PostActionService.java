@@ -8,6 +8,8 @@ import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.data.redis.core.RedisTemplate;
 import org.springframework.stereotype.Service;
+import org.springframework.http.HttpStatus;
+import org.springframework.web.server.ResponseStatusException;
 
 import java.time.Instant;
 import java.util.List;
@@ -40,6 +42,7 @@ public class PostActionService {
 
     private final PostActionRepository postActionRepository;
     private final PostSearchRepository postSearchRepository;
+    private final PostVisibilityPolicy visibilityPolicy;
     private final RedisTemplate<String, Object> redisTemplate;
 
     // -------------------------------------------------------------------------
@@ -47,6 +50,10 @@ public class PostActionService {
     // -------------------------------------------------------------------------
 
     public PostAction trackAction(String userId, String postId, String actionType) {
+        PostDoc targetPost = postSearchRepository.findById(postId)
+                .filter(post -> visibilityPolicy.canView(post, userId))
+                .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND));
+
         PostAction.ActionType actionTypeEnum = PostAction.ActionType.valueOf(actionType.toUpperCase());
         PostAction action = PostAction.builder()
                 .postId(postId)
