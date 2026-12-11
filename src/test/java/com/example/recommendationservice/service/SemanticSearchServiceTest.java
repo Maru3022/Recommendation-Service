@@ -116,7 +116,7 @@ class SemanticSearchServiceTest {
         SearchHit<PostDoc> searchHit = mock(SearchHit.class);
         when(searchHit.getContent()).thenReturn(testPost);
         when(searchHits.getSearchHits()).thenReturn(List.of(searchHit));
-        when(elasticsearchOperations.search(any(StringQuery.class), eq(PostDoc.class))).thenReturn(searchHits);
+        when(elasticsearchOperations.search(any(Query.class), eq(PostDoc.class))).thenReturn(searchHits);
 
         SearchResponse result = semanticSearchService.searchByQuery("private query", "author1", 10);
 
@@ -136,7 +136,7 @@ class SemanticSearchServiceTest {
         SearchHit<PostDoc> searchHit = mock(SearchHit.class);
         when(searchHit.getContent()).thenReturn(testPost);
         when(searchHits.getSearchHits()).thenReturn(List.of(searchHit));
-        when(elasticsearchOperations.search(any(StringQuery.class), eq(PostDoc.class))).thenReturn(searchHits);
+        when(elasticsearchOperations.search(any(Query.class), eq(PostDoc.class))).thenReturn(searchHits);
 
         SearchResponse result = semanticSearchService.searchByQuery("followers query", "follower1", 10);
 
@@ -154,7 +154,7 @@ class SemanticSearchServiceTest {
         SearchHit<PostDoc> searchHit = mock(SearchHit.class);
         when(searchHit.getContent()).thenReturn(testPost);
         when(searchHits.getSearchHits()).thenReturn(List.of(searchHit));
-        when(elasticsearchOperations.search(any(StringQuery.class), eq(PostDoc.class))).thenReturn(searchHits);
+        when(elasticsearchOperations.search(any(Query.class), eq(PostDoc.class))).thenReturn(searchHits);
 
         SearchResponse result = semanticSearchService.searchByQuery("fitness", "user1", 10);
 
