@@ -1,5 +1,6 @@
 package com.example.recommendationservice.controller;
 
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.core.io.Resource;
 import org.springframework.core.io.UrlResource;
@@ -7,6 +8,9 @@ import org.springframework.http.*;
 import org.springframework.web.bind.annotation.*;
 import org.springframework.web.multipart.MultipartFile;
 import org.springframework.web.server.ResponseStatusException;
+import com.example.recommendationservice.model.PostDoc;
+import com.example.recommendationservice.repository.PostSearchRepository;
+import com.example.recommendationservice.service.PostVisibilityPolicy;
 
 import java.io.IOException;
 import java.nio.file.*;
@@ -18,17 +22,28 @@ import java.util.Locale;
 @RequestMapping("/api/v1/media")
 public class MediaController {
     private final Path storage;
+    private final PostSearchRepository postSearchRepository;
+    private final PostVisibilityPolicy visibilityPolicy;
 
-    public MediaController(@Value("${fitflow.media.storage:/data/uploads}") String storage) throws IOException {
+    @Autowired
+    public MediaController(
+            @Value("${fitflow.media.storage:/data/uploads}") String storage,
+            PostSearchRepository postSearchRepository,
+            PostVisibilityPolicy visibilityPolicy) throws IOException {
         this.storage = Paths.get(storage).toAbsolutePath().normalize();
+        this.postSearchRepository = postSearchRepository;
+        this.visibilityPolicy = visibilityPolicy;
         Files.createDirectories(this.storage.resolve("public"));
         Files.createDirectories(this.storage.resolve("private"));
+    }
+
+    MediaController(String storage) throws IOException {
+        this(storage, null, null);
     }
 
     @PostMapping(consumes = MediaType.MULTIPART_FORM_DATA_VALUE)
     public ResponseEntity<Map<String, String>> upload(
             @RequestHeader("X-User-Id") String userId,
-            @RequestParam(name = "visibility", defaultValue = "PRIVATE") String visibility,
             @RequestPart("file") MultipartFile file) throws IOException {
         String ownerId = canonicalUserId(userId);
         if (file.isEmpty() || file.getSize() > 25L * 1024 * 1024) {
@@ -40,15 +55,8 @@ public class MediaController {
         byte[] content = file.getBytes();
         String verifiedContentType = detectAllowedContentType(original, content);
         String safeName = UUID.randomUUID() + "-" + original.replaceAll("[^a-zA-Z0-9._-]", "_");
-        String normalizedVisibility = visibility == null ? "PRIVATE" : visibility.trim().toUpperCase(Locale.ROOT);
-        if (!java.util.Set.of("PUBLIC", "PRIVATE", "FOLLOWERS_ONLY", "FOLLOWERS").contains(normalizedVisibility)) {
-            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Unsupported media visibility");
-        }
-        // Public media is an explicit opt-in. Unknown/default callers get owner-only storage.
-        boolean publicAsset = "PUBLIC".equals(normalizedVisibility) && isPublicAssetContentType(verifiedContentType);
-        Path directory = publicAsset
-                ? storage.resolve("public").normalize()
-                : storage.resolve("private").resolve(ownerId).normalize();
+        // Every upload starts owner-private. Post visibility determines who can read it after attachment.
+        Path directory = storage.resolve("private").resolve(ownerId).normalize();
         Files.createDirectories(directory);
         Path destination = directory.resolve(safeName).normalize();
         if (!destination.startsWith(directory)) {
@@ -59,11 +67,6 @@ public class MediaController {
                 "url", "/api/v1/media/" + safeName,
                 "name", original,
                 "contentType", verifiedContentType));
-    }
-
-    // Keeps direct unit-test and internal callers private by default; HTTP callers use the explicit query parameter.
-    public ResponseEntity<Map<String, String>> upload(String userId, MultipartFile file) throws IOException {
-        return upload(userId, "PRIVATE", file);
     }
 
     @GetMapping("/{name:.+}")
@@ -78,30 +81,15 @@ public class MediaController {
             throw new ResponseStatusException(HttpStatus.UNAUTHORIZED, "Authentication is required");
         }
 
-        String ownerId;
+        String viewerId;
         try {
-            ownerId = canonicalUserId(userId);
+            viewerId = canonicalUserId(userId);
         } catch (IllegalArgumentException exception) {
             throw new ResponseStatusException(HttpStatus.UNAUTHORIZED, "Invalid user identity");
         }
 
-        Path privateRoot = storage.resolve("private").normalize();
-        Path userDirectory = privateRoot.resolve(ownerId).normalize();
-        Path privateFile = userDirectory.resolve(safeName).normalize();
-        Path publicDirectory = storage.resolve("public").normalize();
-        Path publicFile = publicDirectory.resolve(safeName).normalize();
-        if (!userDirectory.startsWith(privateRoot) || !privateFile.startsWith(userDirectory)
-                || !publicFile.startsWith(publicDirectory)) {
-            return ResponseEntity.notFound().build();
-        }
-
-        // Private uploads are owner-only. Public assets are available to authenticated users.
-        Path file;
-        if (Files.exists(privateFile) && Files.isRegularFile(privateFile)) {
-            file = privateFile;
-        } else if (Files.exists(publicFile) && Files.isRegularFile(publicFile)) {
-            file = publicFile;
-        } else {
+        Path file = findReadableFile(safeName, viewerId);
+        if (file == null || !Files.isRegularFile(file)) {
             return ResponseEntity.notFound().build();
         }
 
@@ -117,6 +105,50 @@ public class MediaController {
                 .body(new UrlResource(file.toUri()));
     }
 
+    private Path findReadableFile(String safeName, String viewerId) {
+        Path privateRoot = storage.resolve("private").normalize();
+        Path ownDirectory = privateRoot.resolve(viewerId).normalize();
+        Path ownFile = ownDirectory.resolve(safeName).normalize();
+        if (ownDirectory.startsWith(privateRoot) && ownFile.startsWith(ownDirectory)
+                && Files.isRegularFile(ownFile)) {
+            return ownFile;
+        }
+
+        if (postSearchRepository == null || visibilityPolicy == null) {
+            return null;
+        }
+        String mediaUrl = "/api/v1/media/" + safeName;
+        List<PostDoc> references = postSearchRepository.findByMediaUrlsContaining(mediaUrl);
+        for (PostDoc post : references) {
+            if (!visibilityPolicy.canView(post, viewerId)) {
+                continue;
+            }
+
+            // New files live in their uploader's private directory. A post may expose
+            // them only to viewers permitted by that post's PUBLIC/FOLLOWERS/PRIVATE policy.
+            try {
+                String authorId = canonicalUserId(post.getAuthorId());
+                Path authorDirectory = privateRoot.resolve(authorId).normalize();
+                Path authorFile = authorDirectory.resolve(safeName).normalize();
+                if (authorDirectory.startsWith(privateRoot) && authorFile.startsWith(authorDirectory)
+                        && Files.isRegularFile(authorFile)) {
+                    return authorFile;
+                }
+            } catch (IllegalArgumentException ignored) {
+                // Ignore legacy posts whose author identity is not a canonical UUID.
+            }
+
+            // Read-only support for legacy shared media: access is granted only through a
+            // post that the requesting user is currently allowed to view.
+            Path legacyPublic = storage.resolve("public").resolve(safeName).normalize();
+            if (legacyPublic.startsWith(storage.resolve("public").normalize())
+                    && Files.isRegularFile(legacyPublic)) {
+                return legacyPublic;
+            }
+        }
+        return null;
+    }
+
     private String canonicalUserId(String userId) {
         try {
             UUID parsed = UUID.fromString(userId);
@@ -127,10 +159,6 @@ public class MediaController {
         } catch (RuntimeException exception) {
             throw new IllegalArgumentException("Invalid user identity", exception);
         }
-    }
-
-    private boolean isPublicAssetContentType(String contentType) {
-        return contentType.startsWith("image/") || contentType.startsWith("video/");
     }
 
     private boolean isPublicAssetName(String name) {
