@@ -28,5 +28,15 @@ class PostVisibilityPolicyTest {
         assertTrue(policy.canView(followersOnly, "author"));
     }
 
+    @Test
+    void deniesPostsWithMissingVisibilityToNonOwners() {
+        var graph = mock(SocialGraphService.class);
+        var policy = new PostVisibilityPolicy(graph);
+        PostDoc legacyPost = post(null);
+
+        assertFalse(policy.canView(legacyPost, "stranger"));
+        assertTrue(policy.canView(legacyPost, "author"));
+    }
+
     private PostDoc post(String visibility) { PostDoc p = new PostDoc(); p.setAuthorId("author"); p.setVisibility(visibility); return p; }
 }
