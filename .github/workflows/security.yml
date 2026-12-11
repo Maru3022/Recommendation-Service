@@ -90,7 +90,7 @@ jobs:
           set -euo pipefail
           for attempt in 1 2 3 4 5; do
             set +e
-            mvn -B -ntp -U -Dmaven.wagon.http.retryHandler.count=5 -Dmaven.wagon.http.retryHandler.requestSentEnabled=true \
+            mvn -B -ntp -Dmaven.wagon.http.retryHandler.count=5 -Dmaven.wagon.http.retryHandler.requestSentEnabled=true \
               -DskipTests dependency:go-offline 2>&1 | tee "$RUNNER_TEMP/trivy-maven-go-offline.log"
             maven_status=${PIPESTATUS[0]}
             set -e
@@ -103,11 +103,23 @@ jobs:
             echo "Maven Central rate-limited dependency resolution; retry $attempt/5 after bounded backoff."
             sleep "$((attempt * 15))"
           done
+      - name: Verify Maven dependency graph is available offline
+        shell: bash
+        run: |
+          set -euo pipefail
+          mvn -o -B -ntp \
+            org.apache.maven.plugins:maven-dependency-plugin:3.10.0:tree \
+            -Dverbose -DoutputType=text \
+            -DoutputFile="$RUNNER_TEMP/trivy-dependency-tree.txt"
+          test -s "$RUNNER_TEMP/trivy-dependency-tree.txt"
+          echo "The complete Maven dependency graph resolves from the restored local cache."
+
       - name: Scan source, dependencies, secrets, and configuration
         shell: bash
         run: |
           set +e
           docker run --rm -v "${{ github.workspace }}:/repo" -v "$HOME/.m2:/root/.m2:ro" aquasec/trivy:0.77.0 fs \
+            --offline-scan \
             --scanners vuln,secret,misconfig --severity CRITICAL,HIGH --exit-code 1 \
             --format json --output /repo/trivy-results.json /repo
           scan_status=$?
