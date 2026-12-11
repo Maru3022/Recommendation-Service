@@ -50,9 +50,8 @@ public class PostService {
                 .createdAt(Instant.now())
                 .build();
 
-        // Generate embedding (best-effort)
-        embeddingService.generateEmbeddingForPost(post)
-                .ifPresent(post::setEmbedding);
+        // Only public content may be sent to the external embedding provider.
+        generateEmbeddingForPublicPost(post);
 
         PostDoc saved = postSearchRepository.save(post);
         log.info("Post created");
@@ -69,12 +68,20 @@ public class PostService {
         if (post.getCreatedAt() == null) {
             post.setCreatedAt(Instant.now());
         }
-        embeddingService.generateEmbeddingForPost(post)
-                .ifPresent(post::setEmbedding);
+        generateEmbeddingForPublicPost(post);
 
         PostDoc saved = postSearchRepository.save(post);
         log.debug("Saved post {} to Elasticsearch", saved.getId());
         return saved;
+    }
+
+    private void generateEmbeddingForPublicPost(PostDoc post) {
+        if (post.getVisibility() == null || !"PUBLIC".equalsIgnoreCase(post.getVisibility())) {
+            log.debug("Skipping external embedding for non-public post");
+            return;
+        }
+        embeddingService.generateEmbeddingForPost(post)
+                .ifPresent(post::setEmbedding);
     }
 
     public Optional<PostDoc> getPost(String postId) {
