@@ -112,7 +112,7 @@ public class PostController {
             @Valid @RequestBody TrackActionRequest request) {
         request.setUserId(userId);
         log.info("Tracking post action");
-        PostAction action = postActionService.trackAction(postId, request.getUserId(), request.getActionType());
+        PostAction action = postActionService.trackAction(request.getUserId(), postId, request.getActionType());
         return ResponseEntity.ok(action);
     }
 
