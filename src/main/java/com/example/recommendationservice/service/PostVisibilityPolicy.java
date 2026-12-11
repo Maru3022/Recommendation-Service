@@ -15,7 +15,8 @@ public class PostVisibilityPolicy {
         if (viewerId.equals(post.getAuthorId())) return true;
         String visibility = post.getVisibility();
         if (visibility == null || "PUBLIC".equalsIgnoreCase(visibility)) return true;
-        return "FOLLOWERS".equalsIgnoreCase(visibility)
+        return ("FOLLOWERS".equalsIgnoreCase(visibility)
+                || "FOLLOWERS_ONLY".equalsIgnoreCase(visibility))
                 && socialGraphService.isFollowing(viewerId, post.getAuthorId());
     }
 
