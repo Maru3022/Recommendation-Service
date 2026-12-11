@@ -20,6 +20,7 @@ import java.util.Optional;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.ArgumentMatchers.any;
+import org.mockito.ArgumentCaptor;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
@@ -47,7 +48,7 @@ class PostControllerTest {
     @Test
     void createPost_returnsCreatedPost() {
         CreatePostRequest request = CreatePostRequest.builder()
-                .authorId("author1")
+                .authorId("attacker-controlled-id")
                 .authorDisplayName("Author One")
                 .text("Test post")
                 .postType("POST")
@@ -62,6 +63,11 @@ class PostControllerTest {
         assertThat(result.getStatusCode().value()).isEqualTo(201);
         assertThat(result.getBody()).isNotNull();
         assertThat(result.getBody().getId()).isEqualTo("post1");
+
+        ArgumentCaptor<CreatePostRequest> requestCaptor =
+                ArgumentCaptor.forClass(CreatePostRequest.class);
+        verify(postService).createPost(requestCaptor.capture());
+        assertThat(requestCaptor.getValue().getAuthorId()).isEqualTo("author1");
     }
 
     @Test
@@ -85,6 +91,17 @@ class PostControllerTest {
     }
 
     @Test
+    void getPost_returnsNotFoundWhenViewerCannotSeePrivatePost() {
+        testPost.setVisibility("PRIVATE");
+        when(postService.getPost("post1")).thenReturn(Optional.of(testPost));
+        when(visibilityPolicy.canView(testPost, "stranger")).thenReturn(false);
+
+        ResponseEntity<PostDoc> result = postController.getPost("stranger", "post1");
+
+        assertThat(result.getStatusCode().value()).isEqualTo(404);
+    }
+
+    @Test
     void deletePost_returnsNoContentWhenAuthorised() {
         when(postService.deletePost("post1", "author1")).thenReturn(true);
 
@@ -101,6 +118,32 @@ class PostControllerTest {
         ResponseEntity<Void> result = postController.deletePost("post1", "other-user");
 
         assertThat(result.getStatusCode().value()).isEqualTo(403);
+    }
+
+    @Test
+    void deletePost_returnsNotFoundWhenPostDoesNotExist() {
+        when(postService.deletePost("missing", "author1")).thenReturn(false);
+        when(postService.getPost("missing")).thenReturn(Optional.empty());
+
+        ResponseEntity<Void> result = postController.deletePost("missing", "author1");
+
+        assertThat(result.getStatusCode().value()).isEqualTo(404);
+    }
+
+    @Test
+    void getUserHistory_usesAuthenticatedUserId() {
+        PostAction action = PostAction.builder()
+                .userId("user1")
+                .postId("post1")
+                .actionType(PostAction.ActionType.LIKE)
+                .build();
+        when(postActionService.getUserActionHistory("user1")).thenReturn(java.util.List.of(action));
+
+        ResponseEntity<java.util.List<PostAction>> result = postController.getUserHistory("user1");
+
+        assertThat(result.getStatusCode().value()).isEqualTo(200);
+        assertThat(result.getBody()).containsExactly(action);
+        verify(postActionService).getUserActionHistory("user1");
     }
 
     @Test
