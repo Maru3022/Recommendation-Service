@@ -49,6 +49,7 @@ class SemanticSearchServiceTest {
         testPost.setAuthorId("author1");
         testPost.setText("Test post about fitness");
         testPost.setCreatedAt(Instant.now());
+        testPost.setVisibility("PUBLIC");
         when(visibilityPolicy.visibleTo(anyList(), anyString()))
                 .thenAnswer(invocation -> invocation.getArgument(0));
     }
@@ -76,6 +77,46 @@ class SemanticSearchServiceTest {
         assertThat(result.getPosts()).hasSize(1);
         assertThat(result.getPosts().get(0).getId()).isEqualTo("post1");
         assertThat(result.getAiExplanation()).contains("fitness");
+    }
+
+    @Test
+    void searchByQuery_doesNotSendPrivatePostContentToExternalAiExplanation() {
+        testPost.setVisibility("PRIVATE");
+        when(embeddingService.generateEmbeddingForQuery("private query"))
+                .thenReturn(Optional.of(new float[1536]));
+
+        @SuppressWarnings("unchecked")
+        SearchHits<PostDoc> searchHits = mock(SearchHits.class);
+        SearchHit<PostDoc> searchHit = mock(SearchHit.class);
+        when(searchHit.getContent()).thenReturn(testPost);
+        when(searchHits.getSearchHits()).thenReturn(List.of(searchHit));
+        when(elasticsearchOperations.search(any(StringQuery.class), eq(PostDoc.class))).thenReturn(searchHits);
+
+        SearchResponse result = semanticSearchService.searchByQuery("private query", "author1", 10);
+
+        assertThat(result.getPosts()).containsExactly(testPost);
+        assertThat(result.getAiExplanation()).contains("No posts found");
+        verifyNoInteractions(chatClientBuilder);
+    }
+
+    @Test
+    void searchByQuery_doesNotSendFollowersOnlyPostContentToExternalAiExplanation() {
+        testPost.setVisibility("FOLLOWERS_ONLY");
+        when(embeddingService.generateEmbeddingForQuery("followers query"))
+                .thenReturn(Optional.of(new float[1536]));
+
+        @SuppressWarnings("unchecked")
+        SearchHits<PostDoc> searchHits = mock(SearchHits.class);
+        SearchHit<PostDoc> searchHit = mock(SearchHit.class);
+        when(searchHit.getContent()).thenReturn(testPost);
+        when(searchHits.getSearchHits()).thenReturn(List.of(searchHit));
+        when(elasticsearchOperations.search(any(StringQuery.class), eq(PostDoc.class))).thenReturn(searchHits);
+
+        SearchResponse result = semanticSearchService.searchByQuery("followers query", "follower1", 10);
+
+        assertThat(result.getPosts()).containsExactly(testPost);
+        assertThat(result.getAiExplanation()).contains("No posts found");
+        verifyNoInteractions(chatClientBuilder);
     }
 
     @Test
