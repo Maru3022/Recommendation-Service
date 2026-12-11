@@ -28,6 +28,7 @@ public class MediaController {
     @PostMapping(consumes = MediaType.MULTIPART_FORM_DATA_VALUE)
     public ResponseEntity<Map<String, String>> upload(
             @RequestHeader("X-User-Id") String userId,
+            @RequestParam(name = "visibility", defaultValue = "PRIVATE") String visibility,
             @RequestPart("file") MultipartFile file) throws IOException {
         String ownerId = canonicalUserId(userId);
         if (file.isEmpty() || file.getSize() > 25L * 1024 * 1024) {
@@ -39,7 +40,12 @@ public class MediaController {
         byte[] content = file.getBytes();
         String verifiedContentType = detectAllowedContentType(original, content);
         String safeName = UUID.randomUUID() + "-" + original.replaceAll("[^a-zA-Z0-9._-]", "_");
-        boolean publicAsset = isPublicAssetContentType(verifiedContentType);
+        String normalizedVisibility = visibility == null ? "PRIVATE" : visibility.trim().toUpperCase(Locale.ROOT);
+        if (!java.util.Set.of("PUBLIC", "PRIVATE", "FOLLOWERS_ONLY", "FOLLOWERS").contains(normalizedVisibility)) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Unsupported media visibility");
+        }
+        // Public media is an explicit opt-in. Unknown/default callers get owner-only storage.
+        boolean publicAsset = "PUBLIC".equals(normalizedVisibility) && isPublicAssetContentType(verifiedContentType);
         Path directory = publicAsset
                 ? storage.resolve("public").normalize()
                 : storage.resolve("private").resolve(ownerId).normalize();
@@ -63,57 +69,47 @@ public class MediaController {
         if (safeName.isBlank() || !safeName.equals(name)) {
             return ResponseEntity.notFound().build();
         }
-
-        boolean publicAsset = isPublicAssetName(safeName);
-        Path file;
-        if (publicAsset) {
-            Path publicDirectory = storage.resolve("public").normalize();
-            file = publicDirectory.resolve(safeName).normalize();
-            if (!file.startsWith(publicDirectory)) {
-                return ResponseEntity.notFound().build();
-            }
-            // Read-only compatibility for legacy public image/video files stored before per-user isolation.
-            if (!Files.exists(file)) {
-                Path legacyFile = storage.resolve(safeName).normalize();
-                if (legacyFile.startsWith(storage) && Files.exists(legacyFile)) {
-                    file = legacyFile;
-                }
-            }
-        } else {
-            if (userId == null || userId.isBlank()) {
-                throw new ResponseStatusException(HttpStatus.UNAUTHORIZED, "Authentication is required");
-            }
-            String ownerId;
-            try {
-                ownerId = canonicalUserId(userId);
-            } catch (IllegalArgumentException exception) {
-                throw new ResponseStatusException(HttpStatus.UNAUTHORIZED, "Invalid user identity");
-            }
-            Path privateRoot = storage.resolve("private").normalize();
-            Path userDirectory = privateRoot.resolve(ownerId).normalize();
-            file = userDirectory.resolve(safeName).normalize();
-            if (!userDirectory.startsWith(privateRoot) || !file.startsWith(userDirectory)) {
-                return ResponseEntity.notFound().build();
-            }
+        if (userId == null || userId.isBlank()) {
+            throw new ResponseStatusException(HttpStatus.UNAUTHORIZED, "Authentication is required");
         }
 
-        if (!Files.exists(file) || !Files.isRegularFile(file)) {
+        String ownerId;
+        try {
+            ownerId = canonicalUserId(userId);
+        } catch (IllegalArgumentException exception) {
+            throw new ResponseStatusException(HttpStatus.UNAUTHORIZED, "Invalid user identity");
+        }
+
+        Path privateRoot = storage.resolve("private").normalize();
+        Path userDirectory = privateRoot.resolve(ownerId).normalize();
+        Path privateFile = userDirectory.resolve(safeName).normalize();
+        Path publicDirectory = storage.resolve("public").normalize();
+        Path publicFile = publicDirectory.resolve(safeName).normalize();
+        if (!userDirectory.startsWith(privateRoot) || !privateFile.startsWith(userDirectory)
+                || !publicFile.startsWith(publicDirectory)) {
             return ResponseEntity.notFound().build();
         }
+
+        // Private uploads are owner-only. Public assets are available to authenticated users.
+        Path file;
+        if (Files.exists(privateFile) && Files.isRegularFile(privateFile)) {
+            file = privateFile;
+        } else if (Files.exists(publicFile) && Files.isRegularFile(publicFile)) {
+            file = publicFile;
+        } else {
+            return ResponseEntity.notFound().build();
+        }
+
         String contentType = Files.probeContentType(file);
-        ResponseEntity.BodyBuilder response = ResponseEntity.ok()
+        return ResponseEntity.ok()
                 .contentType(MediaType.parseMediaType(
                         contentType == null ? MediaType.APPLICATION_OCTET_STREAM_VALUE : contentType))
                 .header(HttpHeaders.CONTENT_DISPOSITION,
                         "attachment; filename=\"" + file.getFileName() + "\"")
                 .header("X-Content-Type-Options", "nosniff")
-                .header("Content-Security-Policy", "default-src 'none'; sandbox");
-        if (publicAsset) {
-            response.header(HttpHeaders.CACHE_CONTROL, "public, max-age=86400");
-        } else {
-            response.header(HttpHeaders.CACHE_CONTROL, "private, no-store");
-        }
-        return response.body(new UrlResource(file.toUri()));
+                .header("Content-Security-Policy", "default-src 'none'; sandbox")
+                .header(HttpHeaders.CACHE_CONTROL, "private, no-store")
+                .body(new UrlResource(file.toUri()));
     }
 
     private String canonicalUserId(String userId) {
