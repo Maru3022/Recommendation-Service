@@ -34,10 +34,10 @@ class FeedService {
     return data;
   }
 
-  static async uploadMedia(file) {
+  static async uploadMedia(file, visibility = 'PRIVATE') {
     const body = new FormData();
     body.append('file', file);
-    const { data } = await api.post('/api/v1/media', body);
+    const { data } = await api.post('/api/v1/media', body, { params: { visibility } });
     return data;
   }
 
