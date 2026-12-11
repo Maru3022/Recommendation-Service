@@ -85,7 +85,24 @@ jobs:
           java-version: '21'
           cache: maven
       - name: Resolve Maven dependencies for offline Trivy analysis
-        run: mvn -B -ntp -Dmaven.wagon.http.retryHandler.count=5 -DskipTests dependency:go-offline
+        shell: bash
+        run: |
+          set -euo pipefail
+          for attempt in 1 2 3 4 5; do
+            set +e
+            mvn -B -ntp -U -Dmaven.wagon.http.retryHandler.count=5 -Dmaven.wagon.http.retryHandler.requestSentEnabled=true \
+              -DskipTests dependency:go-offline 2>&1 | tee "$RUNNER_TEMP/trivy-maven-go-offline.log"
+            maven_status=${PIPESTATUS[0]}
+            set -e
+            if [ "$maven_status" -eq 0 ]; then
+              exit 0
+            fi
+            if ! grep -Eqi 'Too Many Requests|status code: 429' "$RUNNER_TEMP/trivy-maven-go-offline.log" || [ "$attempt" -eq 5 ]; then
+              exit "$maven_status"
+            fi
+            echo "Maven Central rate-limited dependency resolution; retry $attempt/5 after bounded backoff."
+            sleep "$((attempt * 15))"
+          done
       - name: Scan source, dependencies, secrets, and configuration
         shell: bash
         run: |
