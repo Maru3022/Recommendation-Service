@@ -21,5 +21,7 @@ public interface PostSearchRepository extends ElasticsearchRepository<PostDoc, S
 
     List<PostDoc> findByIdIn(List<String> ids);
 
+    List<PostDoc> findByMediaUrlsContaining(String mediaUrl);
+
     List<PostDoc> findAllByIdIn(List<String> ids);
 }

@@ -6,6 +6,8 @@ import com.example.recommendationservice.repository.PostSearchRepository;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.ai.chat.client.ChatClient;
+import org.springframework.beans.factory.annotation.Value;
+import org.springframework.data.elasticsearch.client.elc.NativeQuery;
 import org.springframework.data.domain.PageRequest;
 import org.springframework.data.elasticsearch.core.ElasticsearchOperations;
 import org.springframework.data.elasticsearch.core.SearchHit;
@@ -37,33 +39,42 @@ public class SemanticSearchService {
     private final PostSearchRepository    postSearchRepository;
     private final ChatClient.Builder      chatClientBuilder;
 
+    @Value("${fitflow.ai.external-processing-enabled:false}")
+    private boolean externalProcessingEnabled;
+
     // -------------------------------------------------------------------------
 
     public SearchResponse searchByQuery(String userQuery, String userId, int limit) {
         try {
-            float[] queryEmbedding = embeddingService.generateEmbeddingForQuery(userQuery)
-                    .orElseThrow(() -> new RuntimeException("Failed to generate query embedding"));
-
-            List<PostDoc> posts = performKnnSearch(queryEmbedding, limit);
-
-            if (posts.isEmpty()) {
-                log.warn("kNN returned no results for query '{}', falling back to multi_match", userQuery);
+            List<PostDoc> posts;
+            if (externalProcessingEnabled) {
+                float[] queryEmbedding = embeddingService.generateEmbeddingForQuery(userQuery).orElse(null);
+                posts = queryEmbedding == null ? List.of() : performKnnSearch(queryEmbedding, limit);
+                if (posts.isEmpty()) {
+                    log.debug("External embedding unavailable or no kNN matches; using local text search");
+                    posts = performFallbackSearch(userQuery, limit);
+                }
+            } else {
+                // Privacy-by-default: the user's query remains inside FitFlow/Elasticsearch.
                 posts = performFallbackSearch(userQuery, limit);
             }
-            posts = visibilityPolicy.visibleTo(posts, userId);
 
-            String explanation = generateAiExplanation(userQuery, posts);
+            posts = visibilityPolicy.visibleTo(posts, userId);
+            String explanation = externalProcessingEnabled
+                    ? generateAiExplanation(userQuery, publicPostsOnly(posts))
+                    : "AI processing is disabled; results were found using local text search.";
+
             return SearchResponse.builder()
                     .aiExplanation(explanation)
                     .posts(posts)
                     .build();
-
         } catch (Exception e) {
-            log.error("Error in semantic search, falling back", e);
-            List<PostDoc> posts = performFallbackSearch(userQuery, limit);
-            posts = visibilityPolicy.visibleTo(posts, userId);
+            log.warn("Semantic search failed; using local text search (errorType={})",
+                    e.getClass().getSimpleName());
+            List<PostDoc> posts = visibilityPolicy.visibleTo(
+                    performFallbackSearch(userQuery, limit), userId);
             return SearchResponse.builder()
-                    .aiExplanation("Showing posts relevant to your query.")
+                    .aiExplanation("AI explanation is unavailable; showing local search results.")
                     .posts(posts)
                     .build();
         }
@@ -72,6 +83,13 @@ public class SemanticSearchService {
     // -------------------------------------------------------------------------
     // Private helpers
     // -------------------------------------------------------------------------
+
+    private List<PostDoc> publicPostsOnly(List<PostDoc> posts) {
+        return posts.stream()
+                .filter(post -> post.getVisibility() != null
+                        && "PUBLIC".equalsIgnoreCase(post.getVisibility()))
+                .toList();
+    }
 
     private List<PostDoc> performKnnSearch(float[] queryEmbedding, int limit) {
         try {
@@ -99,7 +117,7 @@ public class SemanticSearchService {
             log.info("kNN search returned {} posts", posts.size());
             return posts;
         } catch (Exception e) {
-            log.error("kNN search failed: {}", e.getMessage());
+            log.error("kNN search failed (errorType={})", e.getClass().getSimpleName());
             return List.of();
         }
     }
@@ -109,19 +127,18 @@ public class SemanticSearchService {
             if (userQuery == null || userQuery.isBlank()) {
                 return postSearchRepository.findAll(PageRequest.of(0, limit)).getContent();
             }
-            String safe = userQuery.replace("\"", "\\\"");
-            String queryStr = String.format(
-                    "{\"multi_match\":{\"query\":\"%s\",\"fields\":[\"text\",\"tags\",\"category\",\"postType\"]}}",
-                    safe);
-
-            StringQuery esQuery = new StringQuery(queryStr);
-            esQuery.setPageable(PageRequest.of(0, limit));
-            SearchHits<PostDoc> hits = elasticsearchOperations.search(esQuery, PostDoc.class);
+            NativeQuery query = NativeQuery.builder()
+                    .withQuery(q -> q.multiMatch(m -> m
+                            .query(userQuery)
+                            .fields("text", "tags", "category", "postType")))
+                    .withPageable(PageRequest.of(0, limit))
+                    .build();
+            SearchHits<PostDoc> hits = elasticsearchOperations.search(query, PostDoc.class);
             return hits.getSearchHits().stream()
                     .map(SearchHit::getContent)
                     .collect(Collectors.toList());
         } catch (Exception e) {
-            log.error("Fallback search failed: {}", e.getMessage());
+            log.error("Fallback search failed (errorType={})", e.getClass().getSimpleName());
             return List.of();
         }
     }
@@ -149,7 +166,8 @@ public class SemanticSearchService {
                     .call()
                     .content();
         } catch (Exception e) {
-            log.error("Failed to generate AI explanation: {}", e.getMessage());
+            log.error("Failed to generate AI explanation (errorType={})",
+                    e.getClass().getSimpleName());
             return "Showing posts relevant to your query.";
         }
     }

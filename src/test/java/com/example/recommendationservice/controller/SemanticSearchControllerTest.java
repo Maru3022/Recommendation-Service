@@ -10,13 +10,15 @@ import org.mockito.InjectMocks;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
 import org.springframework.http.ResponseEntity;
+import org.springframework.boot.test.system.CapturedOutput;
+import org.springframework.boot.test.system.OutputCaptureExtension;
 
 import java.util.List;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.Mockito.when;
 
-@ExtendWith(MockitoExtension.class)
+@ExtendWith({MockitoExtension.class, OutputCaptureExtension.class})
 class SemanticSearchControllerTest {
 
     @Mock private SemanticSearchService semanticSearchService;
@@ -39,5 +41,21 @@ class SemanticSearchControllerTest {
         assertThat(result.getBody()).isNotNull();
         assertThat(result.getBody().getPosts()).hasSize(1);
         assertThat(result.getBody().getAiExplanation()).contains("fitness");
+    }
+
+    @Test
+    void search_doesNotLogUserIdOrSearchTerms(CapturedOutput output) {
+        String sensitiveQuery = "private-health-search-term";
+        String userId = "private-user-id";
+        SearchRequest request = new SearchRequest(sensitiveQuery, userId);
+        SearchResponse expected = SearchResponse.builder()
+                .aiExplanation("Results returned.")
+                .posts(List.of())
+                .build();
+        when(semanticSearchService.searchByQuery(sensitiveQuery, userId, 10)).thenReturn(expected);
+
+        semanticSearchController.search(userId, request);
+
+        assertThat(output).doesNotContain(sensitiveQuery, userId);
     }
 }

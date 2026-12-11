@@ -46,15 +46,15 @@ public class TrainingEventConsumer {
      */
     @KafkaListener(topics = "train.completed", groupId = "rec-group")
     public void onTrainCompleted(PostDoc event) {
-        log.info("Received train.completed event for author {}", event.getAuthorId());
+        log.info("Received train.completed event");
         try {
             PostDoc post = buildPost(event, "WORKOUT_COMPLETED",
                     List.of("workout", "completed"));
             postService.savePost(post);
-            log.info("Auto-generated WORKOUT_COMPLETED post {} for author {}",
-                    post.getId(), post.getAuthorId());
+            log.info("Auto-generated WORKOUT_COMPLETED post");
         } catch (Exception e) {
-            log.error("Failed to process train.completed event: {}", e.getMessage(), e);
+            log.error("Failed to process train.completed event (errorType={})",
+                    e.getClass().getSimpleName());
         }
     }
 

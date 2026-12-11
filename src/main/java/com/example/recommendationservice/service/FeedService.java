@@ -77,10 +77,11 @@ public class FeedService {
             
             if (!keysToDelete.isEmpty()) {
                 redisTemplate.delete(keysToDelete);
-                log.debug("Invalidated {} cache keys for user {}", keysToDelete.size(), userId);
+                log.debug("Invalidated {} feed cache keys", keysToDelete.size());
             }
         } catch (Exception e) {
-            log.warn("Failed to invalidate cache for user {}: {}", userId, e.getMessage());
+            log.warn("Failed to invalidate feed cache (errorType={})",
+                    e.getClass().getSimpleName());
         }
     }
 
@@ -91,7 +92,8 @@ public class FeedService {
             String json = raw instanceof String s ? s : objectMapper.writeValueAsString(raw);
             return objectMapper.readValue(json, new TypeReference<List<PostSummaryDto>>() {});
         } catch (Exception e) {
-            log.warn("Cache read failed for key {}: {}", cacheKey, e.getMessage());
+            log.warn("Feed cache read failed (errorType={})",
+                    e.getClass().getSimpleName());
             return null;
         }
     }
@@ -101,7 +103,8 @@ public class FeedService {
             String json = objectMapper.writeValueAsString(posts);
             redisTemplate.opsForValue().set(cacheKey, json, FEED_TTL_MINUTES, TimeUnit.MINUTES);
         } catch (Exception e) {
-            log.warn("Cache write failed for key {}: {}", cacheKey, e.getMessage());
+            log.warn("Feed cache write failed (errorType={})",
+                    e.getClass().getSimpleName());
         }
     }
 

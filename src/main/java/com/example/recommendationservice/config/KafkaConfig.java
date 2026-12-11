@@ -9,6 +9,7 @@ import org.apache.kafka.common.serialization.StringDeserializer;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
+import org.springframework.context.annotation.Profile;
 import org.springframework.kafka.annotation.EnableKafka;
 import org.springframework.kafka.config.ConcurrentKafkaListenerContainerFactory;
 import org.springframework.kafka.config.TopicBuilder;
@@ -37,11 +38,13 @@ public class KafkaConfig {
     private String groupId;
 
     @Bean
+    @Profile("!test")
     public NewTopic postCreatedTopic() {
         return TopicBuilder.name("post-created").partitions(3).replicas(1).build();
     }
 
     @Bean
+    @Profile("!test")
     public NewTopic postActionsTopic() {
         return TopicBuilder.name("post-actions").partitions(3).replicas(1).build();
     }

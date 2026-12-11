@@ -5,6 +5,7 @@ import org.junit.jupiter.api.io.TempDir;
 import org.springframework.mock.web.MockMultipartFile;
 
 import java.nio.file.Path;
+import java.util.UUID;
 
 import static org.junit.jupiter.api.Assertions.assertThrows;
 
@@ -20,7 +21,7 @@ class MediaControllerTest {
                 "file", "payload.svg", "image/svg+xml",
                 "<svg xmlns=\"http://www.w3.org/2000/svg\"><script>alert(1)</script></svg>".getBytes());
 
-        assertThrows(IllegalArgumentException.class, () -> controller.upload(file));
+        assertThrows(IllegalArgumentException.class, () -> controller.upload(UUID.randomUUID().toString(), file));
     }
 
     @Test
@@ -29,6 +30,6 @@ class MediaControllerTest {
         MockMultipartFile file = new MockMultipartFile(
                 "file", "photo.png", "image/png", "<script>alert(1)</script>".getBytes());
 
-        assertThrows(IllegalArgumentException.class, () -> controller.upload(file));
+        assertThrows(IllegalArgumentException.class, () -> controller.upload(UUID.randomUUID().toString(), file));
     }
 }

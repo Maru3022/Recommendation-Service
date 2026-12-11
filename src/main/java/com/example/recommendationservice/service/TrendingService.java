@@ -40,7 +40,8 @@ public class TrendingService {
             }
             return refreshAndReturn(limit);
         } catch (Exception e) {
-            log.warn("Trending cache unavailable; falling back to recent posts: {}", e.getMessage());
+            log.warn("Trending cache unavailable; falling back to recent posts (errorType={})",
+                    e.getClass().getSimpleName());
             return fetchRecentPosts(limit);
         }
     }
@@ -50,7 +51,8 @@ public class TrendingService {
         try {
             refreshAndReturn(100);
         } catch (Exception e) {
-            log.warn("Failed to refresh trending cache; keeping feed available: {}", e.getMessage());
+            log.warn("Failed to refresh trending cache; keeping feed available (errorType={})",
+                    e.getClass().getSimpleName());
         }
     }
 

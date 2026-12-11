@@ -22,14 +22,19 @@ public class EmbeddingService {
 
     private final EmbeddingModel embeddingModel;
 
-    @Value("${fitflow.embeddings.enabled:true}")
-    private boolean embeddingsEnabled;
+    @Value("${fitflow.ai.external-processing-enabled:false}")
+    private boolean externalProcessingEnabled;
 
     /**
      * Build a text representation of the post and compute its embedding.
      * Combines text, tags, and category so kNN captures semantic intent.
      */
     public Optional<float[]> generateEmbeddingForPost(PostDoc post) {
+        if (post == null || post.getVisibility() == null
+                || !"PUBLIC".equalsIgnoreCase(post.getVisibility())) {
+            log.debug("Skipping external embedding for non-public post");
+            return Optional.empty();
+        }
         try {
             String tagsStr = post.getTags() != null
                     ? post.getTags().stream().collect(Collectors.joining(" "))
@@ -57,8 +62,8 @@ public class EmbeddingService {
     // -------------------------------------------------------------------------
 
     private Optional<float[]> embed(String text, String label) {
-        if (!embeddingsEnabled) {
-            log.debug("Embeddings are disabled; skipping {}", label);
+        if (!externalProcessingEnabled) {
+            log.debug("External AI processing is disabled; skipping {}", label);
             return Optional.empty();
         }
         try {
@@ -70,7 +75,7 @@ public class EmbeddingService {
             }
             return Optional.empty();
         } catch (Exception e) {
-            log.error("Failed to generate embedding for {}: {}", label, e.getMessage());
+            log.error("Failed to generate embedding (errorType={})", e.getClass().getSimpleName());
             return Optional.empty();
         }
     }

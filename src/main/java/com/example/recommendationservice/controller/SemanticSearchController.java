@@ -17,7 +17,6 @@ import org.springframework.web.bind.annotation.*;
 @RequestMapping("/api/v1/search")
 @RequiredArgsConstructor
 @Slf4j
-@CrossOrigin(origins = {"http://localhost:3000", "http://localhost:8080"})
 @Tag(name = "Semantic Search API", description = "Natural-language search over posts using kNN embeddings and LLM explanation")
 public class SemanticSearchController {
 
@@ -33,7 +32,7 @@ public class SemanticSearchController {
     @PostMapping("/search")
     public ResponseEntity<SearchResponse> search(@RequestHeader("X-User-Id") String userId,
                                                  @Valid @RequestBody SearchRequest request) {
-        log.info("Semantic search | user={} query='{}'", userId, request.getQuery());
+        log.info("Processing semantic search request");
         SearchResponse response = semanticSearchService.searchByQuery(
                 request.getQuery(), userId, 10);
         return ResponseEntity.ok(response);

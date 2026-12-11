@@ -98,7 +98,8 @@ public class CollaborativeFilteringService {
                     .limit(k)
                     .collect(Collectors.toList());
         } catch (Exception e) {
-            log.warn("kNN search failed for user {}, falling back to empty result: {}", userId, e.getMessage());
+            log.warn("kNN search failed, falling back to empty result (errorType={})",
+                    e.getClass().getSimpleName());
             return Collections.emptyList();
         }
     }
@@ -111,7 +112,8 @@ public class CollaborativeFilteringService {
             String json = raw instanceof String s ? s : objectMapper.writeValueAsString(raw);
             return objectMapper.readValue(json, new TypeReference<List<String>>() {});
         } catch (Exception e) {
-            log.warn("Failed to read similar users cache for {}: {}", userId, e.getMessage());
+            log.warn("Failed to read similar users cache (errorType={})",
+                    e.getClass().getSimpleName());
             return null;
         }
     }
@@ -123,7 +125,8 @@ public class CollaborativeFilteringService {
                     SIMILAR_USERS_KEY + userId, json, SIMILAR_USERS_TTL_HOURS, TimeUnit.HOURS
             );
         } catch (Exception e) {
-            log.warn("Failed to cache similar users for {}: {}", userId, e.getMessage());
+            log.warn("Failed to cache similar users (errorType={})",
+                    e.getClass().getSimpleName());
         }
     }
 }
