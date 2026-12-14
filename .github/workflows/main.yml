@@ -39,6 +39,45 @@ jobs:
           cache: maven
       - name: Verify unit and integration tests
         run: mvn -B -ntp clean verify -Pintegration-tests
+      - name: Smoke-test Elasticsearch 9.2.5 runtime
+        shell: bash
+        run: |
+          set -euo pipefail
+          container=recommendation-elasticsearch-ci
+          cleanup() {
+            docker rm --force "$container" >/dev/null 2>&1 || true
+          }
+          trap cleanup EXIT
+          docker run --detach --name "$container" \
+            --publish 127.0.0.1:19200:9200 \
+            --env discovery.type=single-node \
+            --env xpack.security.enabled=false \
+            --env ES_JAVA_OPTS="-Xms512m -Xmx512m" \
+            docker.elastic.co/elasticsearch/elasticsearch:9.2.5
+          ready=false
+          for attempt in $(seq 1 60); do
+            if curl --fail --silent --show-error \
+              "http://127.0.0.1:19200/_cluster/health?wait_for_status=yellow&timeout=5s" \
+              >/dev/null; then
+              ready=true
+              break
+            fi
+            sleep 2
+          done
+          test "$ready" = true || {
+            docker logs "$container"
+            echo "Elasticsearch 9.2.5 did not become ready." >&2
+            exit 1
+          }
+          curl --fail --silent --show-error -X PUT \
+            "http://127.0.0.1:19200/fitflow_ci" >/dev/null
+          curl --fail --silent --show-error -X PUT \
+            "http://127.0.0.1:19200/fitflow_ci/_doc/probe?refresh=true" \
+            -H "Content-Type: application/json" \
+            -d '{"message":"fitflow-es9-ok"}' >/dev/null
+          curl --fail --silent --show-error \
+            "http://127.0.0.1:19200/fitflow_ci/_search?q=message:fitflow-es9-ok" \
+            | jq -e '.hits.total.value == 1' >/dev/null
       - name: Build, test, and audit frontend
         shell: bash
         run: |
