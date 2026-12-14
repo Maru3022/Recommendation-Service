@@ -41,13 +41,13 @@ public class SocialGraphService {
         }
         redisTemplate.opsForSet().add(followingKey(followerId), targetId);
         redisTemplate.opsForSet().add(followersKey(targetId),   followerId);
-        log.debug("User {} now follows {}", followerId, targetId);
+        log.debug("Follow relationship created");
     }
 
     public void unfollow(String followerId, String targetId) {
         redisTemplate.opsForSet().remove(followingKey(followerId), targetId);
         redisTemplate.opsForSet().remove(followersKey(targetId),   followerId);
-        log.debug("User {} unfollowed {}", followerId, targetId);
+        log.debug("Follow relationship removed");
     }
 
     // -------------------------------------------------------------------------

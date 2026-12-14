@@ -8,6 +8,8 @@ commonLabels:
 
 resources:
   - deployment.yaml
+  - network-policy.yaml
+  - media-pvc.yaml
   - service.yaml
   - hpa.yaml
   - pdb.yaml
@@ -16,6 +18,7 @@ configMapGenerator:
   - name: recommendation-service-config
     literals:
       - SPRING_DATASOURCE_URL=jdbc:postgresql://postgresql:5432/recommendation_db
+      - SPRING_PROFILES_ACTIVE=prod
       - SPRING_ELASTICSEARCH_URIS=http://elasticsearch:9200
       - SPRING_DATA_REDIS_HOST=redis
       - SPRING_DATA_REDIS_PORT=6379

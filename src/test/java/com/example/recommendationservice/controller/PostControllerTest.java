@@ -20,6 +20,8 @@ import java.util.Optional;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.ArgumentMatchers.any;
+import org.mockito.ArgumentCaptor;
+import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
 @ExtendWith(MockitoExtension.class)
@@ -46,7 +48,7 @@ class PostControllerTest {
     @Test
     void createPost_returnsCreatedPost() {
         CreatePostRequest request = CreatePostRequest.builder()
-                .authorId("author1")
+                .authorId("attacker-controlled-id")
                 .authorDisplayName("Author One")
                 .text("Test post")
                 .postType("POST")
@@ -61,6 +63,11 @@ class PostControllerTest {
         assertThat(result.getStatusCode().value()).isEqualTo(201);
         assertThat(result.getBody()).isNotNull();
         assertThat(result.getBody().getId()).isEqualTo("post1");
+
+        ArgumentCaptor<CreatePostRequest> requestCaptor =
+                ArgumentCaptor.forClass(CreatePostRequest.class);
+        verify(postService).createPost(requestCaptor.capture());
+        assertThat(requestCaptor.getValue().getAuthorId()).isEqualTo("author1");
     }
 
     @Test
@@ -79,6 +86,17 @@ class PostControllerTest {
         when(postService.getPost("post1")).thenReturn(Optional.empty());
 
         ResponseEntity<PostDoc> result = postController.getPost("author1", "post1");
+
+        assertThat(result.getStatusCode().value()).isEqualTo(404);
+    }
+
+    @Test
+    void getPost_returnsNotFoundWhenViewerCannotSeePrivatePost() {
+        testPost.setVisibility("PRIVATE");
+        when(postService.getPost("post1")).thenReturn(Optional.of(testPost));
+        when(visibilityPolicy.canView(testPost, "stranger")).thenReturn(false);
+
+        ResponseEntity<PostDoc> result = postController.getPost("stranger", "post1");
 
         assertThat(result.getStatusCode().value()).isEqualTo(404);
     }
@@ -103,18 +121,47 @@ class PostControllerTest {
     }
 
     @Test
-    void trackAction_returnsTrackedAction() {
-        TrackActionRequest request = new TrackActionRequest("user1", "LIKE");
+    void deletePost_returnsNotFoundWhenPostDoesNotExist() {
+        when(postService.deletePost("missing", "author1")).thenReturn(false);
+        when(postService.getPost("missing")).thenReturn(Optional.empty());
+
+        ResponseEntity<Void> result = postController.deletePost("missing", "author1");
+
+        assertThat(result.getStatusCode().value()).isEqualTo(404);
+    }
+
+    @Test
+    void getUserHistory_usesAuthenticatedUserId() {
         PostAction action = PostAction.builder()
                 .userId("user1")
                 .postId("post1")
                 .actionType(PostAction.ActionType.LIKE)
                 .build();
-        when(postActionService.trackAction("post1", "user1", "LIKE")).thenReturn(action);
+        when(postActionService.getUserActionHistory("user1")).thenReturn(java.util.List.of(action));
+
+        ResponseEntity<java.util.List<PostAction>> result = postController.getUserHistory("user1");
+
+        assertThat(result.getStatusCode().value()).isEqualTo(200);
+        assertThat(result.getBody()).containsExactly(action);
+        verify(postActionService).getUserActionHistory("user1");
+    }
+
+    @Test
+    void trackAction_returnsTrackedAction() {
+        TrackActionRequest request = new TrackActionRequest("attacker-controlled-id", "LIKE");
+        PostAction action = PostAction.builder()
+                .userId("user1")
+                .postId("post1")
+                .actionType(PostAction.ActionType.LIKE)
+                .build();
+        when(postActionService.trackAction("user1", "post1", "LIKE")).thenReturn(action);
 
         ResponseEntity<PostAction> result = postController.trackAction("post1", "user1", request);
 
         assertThat(result.getBody()).isNotNull();
         assertThat(result.getBody().getActionType()).isEqualTo(PostAction.ActionType.LIKE);
+        assertThat(result.getBody().getUserId()).isEqualTo("user1");
+        assertThat(result.getBody().getPostId()).isEqualTo("post1");
+        verify(postActionService).trackAction("user1", "post1", "LIKE");
     }
 }
