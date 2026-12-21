@@ -42,77 +42,97 @@ class FeedServiceTest {
     private FeedService feedService;
 
     private FeedRequest feedRequest;
-    private PostSummaryDto postDto;
 
     @BeforeEach
     void setUp() throws Exception {
         feedRequest = new FeedRequest();
         feedRequest.setUserId("user1");
         feedRequest.setPage(0);
-        feedRequest.setSize(10);
+        feedRequest.setSize(2);
         feedRequest.setExcludePostIds(Set.of());
-
-        postDto = new PostSummaryDto();
-        postDto.setPostId("post1");
-        postDto.setAuthorId("author1");
-        postDto.setText("Test post");
-        postDto.setScore(0.9);
-        postDto.setCreatedAt(Instant.now());
 
         when(redisTemplate.opsForValue()).thenReturn(valueOperations);
         when(feedProperties.getCandidateMultiplier()).thenReturn(3);
         when(feedProperties.getMaxCandidates()).thenReturn(300);
-        when(objectMapper.writeValueAsString(any())).thenReturn("[{\"postId\":\"post1\"}]");
+        when(objectMapper.writeValueAsString(any())).thenReturn("[{}]");
     }
 
     @Test
-    void getFeed_returnsCachedFeedWhenAvailable() throws Exception {
-        when(valueOperations.get("feed:user1:page:0")).thenReturn("[{\"postId\":\"post1\"}]");
-        when(objectMapper.readValue(eq("[{\"postId\":\"post1\"}]"), any(TypeReference.class)))
-                .thenReturn(List.of(postDto));
+    void getFeed_returnsOnlyRequestedPageFromCache() throws Exception {
+        List<PostSummaryDto> posts = createPosts(5);
+        when(valueOperations.get(anyString())).thenReturn("[cached]");
+        when(objectMapper.readValue(eq("[cached]"), any(TypeReference.class))).thenReturn(posts);
+        feedRequest.setPage(1);
 
         FeedResponse result = feedService.getFeed(feedRequest);
 
-        assertThat(result.getPosts()).hasSize(1);
+        assertThat(result.getPosts()).extracting(PostSummaryDto::getPostId)
+                .containsExactly("post3", "post4");
+        assertThat(result.getPage()).isEqualTo(1);
+        assertThat(result.getSize()).isEqualTo(2);
+        assertThat(result.isHasMore()).isTrue();
         verify(feedScoringService, never()).buildFeed(any(), anyInt(), anySet());
     }
 
     @Test
-    void getFeed_buildsNewFeedWhenCacheMiss() {
-        when(valueOperations.get("feed:user1:page:0")).thenReturn(null);
-        when(feedScoringService.buildFeed("user1", 30, Set.of())).thenReturn(List.of(postDto));
+    void getFeed_buildsAndCachesCandidateListOnCacheMiss() {
+        List<PostSummaryDto> posts = createPosts(5);
+        when(valueOperations.get(anyString())).thenReturn(null);
+        when(feedScoringService.buildFeed("user1", 6, Set.of())).thenReturn(posts);
 
         FeedResponse result = feedService.getFeed(feedRequest);
 
-        assertThat(result.getPosts()).hasSize(1);
-        verify(feedScoringService).buildFeed("user1", 30, Set.of());
-        verify(valueOperations).set(eq("feed:user1:page:0"), anyString(), eq(10L), any());
+        assertThat(result.getPosts()).extracting(PostSummaryDto::getPostId)
+                .containsExactly("post1", "post2");
+        assertThat(result.isHasMore()).isTrue();
+        verify(feedScoringService).buildFeed("user1", 6, Set.of());
+        verify(valueOperations).set(anyString(), anyString(), eq(10L), any());
     }
 
     @Test
-    void getFeed_paginatesResults() {
-        when(valueOperations.get("feed:user1:page:0")).thenReturn(null);
-
-        List<PostSummaryDto> posts = List.of(
-                createPostDto("post1"), createPostDto("post2"),
-                createPostDto("post3"), createPostDto("post4"),
-                createPostDto("post5")
-        );
-        when(feedScoringService.buildFeed("user1", 30, Set.of())).thenReturn(posts);
+    void getFeed_returnsEmptyPageWhenOffsetExceedsCandidates() throws Exception {
+        List<PostSummaryDto> posts = createPosts(3);
+        when(valueOperations.get(anyString())).thenReturn("[cached]");
+        when(objectMapper.readValue(eq("[cached]"), any(TypeReference.class))).thenReturn(posts);
+        feedRequest.setPage(Integer.MAX_VALUE);
 
         FeedResponse result = feedService.getFeed(feedRequest);
 
-        assertThat(result.getPosts()).hasSize(5);
-        assertThat(result.getPage()).isEqualTo(0);
-        assertThat(result.getSize()).isEqualTo(5);
+        assertThat(result.getPosts()).isEmpty();
+        assertThat(result.isHasMore()).isFalse();
+    }
+
+    @Test
+    void getFeed_usesDifferentCacheKeyForDifferentExclusions() {
+        when(valueOperations.get(anyString())).thenReturn(null);
+        when(feedScoringService.buildFeed(anyString(), anyInt(), anySet())).thenReturn(List.of());
+
+        feedService.getFeed(feedRequest);
+        feedRequest.setExcludePostIds(Set.of("excluded-post"));
+        feedService.getFeed(feedRequest);
+
+        verify(valueOperations, times(2)).get(anyString());
+        verify(feedScoringService, times(2)).buildFeed(anyString(), anyInt(), anySet());
+    }
+
+    @Test
+    void getFeed_usesDifferentCacheKeyForDifferentPageSizes() {
+        when(valueOperations.get(anyString())).thenReturn(null);
+        when(feedScoringService.buildFeed(anyString(), anyInt(), anySet())).thenReturn(List.of());
+
+        feedService.getFeed(feedRequest);
+        feedRequest.setSize(3);
+        feedService.getFeed(feedRequest);
+
+        verify(valueOperations, times(2)).get(anyString());
     }
 
     @Test
     void getFeed_respectsMaxCandidatesLimit() {
         feedRequest.setSize(50);
-        when(valueOperations.get("feed:user1:page:0")).thenReturn(null);
+        when(valueOperations.get(anyString())).thenReturn(null);
         when(feedProperties.getMaxCandidates()).thenReturn(100);
-        when(feedScoringService.buildFeed("user1", 100, Set.of())).thenReturn(List.of(postDto));
+        when(feedScoringService.buildFeed("user1", 100, Set.of())).thenReturn(List.of());
 
         feedService.getFeed(feedRequest);
 
@@ -123,11 +143,14 @@ class FeedServiceTest {
     void invalidateCache_deletesUserCacheKeys() {
         when(redisTemplate.scan(any())).thenReturn(cursor);
         when(cursor.hasNext()).thenReturn(true, true, false);
-        when(cursor.next()).thenReturn("feed:user1:page:0", "feed:user1:page:1");
+        when(cursor.next()).thenReturn("feed:user1:size:2:exclude:a", "feed:user1:size:3:exclude:b");
 
         feedService.invalidateCache("user1");
 
-        verify(redisTemplate).delete(List.of("feed:user1:page:0", "feed:user1:page:1"));
+        verify(redisTemplate).delete(List.of(
+                "feed:user1:size:2:exclude:a",
+                "feed:user1:size:3:exclude:b"
+        ));
     }
 
     @Test
@@ -147,13 +170,17 @@ class FeedServiceTest {
         feedService.invalidateCache("user1");
     }
 
-    private PostSummaryDto createPostDto(String id) {
-        PostSummaryDto dto = new PostSummaryDto();
-        dto.setPostId(id);
-        dto.setAuthorId("author-" + id);
-        dto.setText("Post " + id);
-        dto.setScore(0.8);
-        dto.setCreatedAt(Instant.now());
-        return dto;
+    private List<PostSummaryDto> createPosts(int count) {
+        return java.util.stream.IntStream.rangeClosed(1, count)
+                .mapToObj(index -> {
+                    PostSummaryDto dto = new PostSummaryDto();
+                    dto.setPostId("post" + index);
+                    dto.setAuthorId("author" + index);
+                    dto.setText("Post " + index);
+                    dto.setScore(0.8);
+                    dto.setCreatedAt(Instant.now());
+                    return dto;
+                })
+                .toList();
     }
 }
