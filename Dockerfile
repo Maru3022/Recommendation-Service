@@ -12,16 +12,15 @@ WORKDIR /app
 
 RUN apt-get update \
     && apt-get upgrade -y \
-    && apt-get install -y --no-install-recommends ca-certificates curl gosu \
+    && apt-get install -y --no-install-recommends ca-certificates curl \
     && rm -rf /var/lib/apt/lists/* \
     && groupadd --system --gid 10001 spring \
-    && useradd --system --uid 10001 --gid spring --home-dir /app --shell /usr/sbin/nologin spring
-RUN mkdir -p /data/uploads/public /data/uploads/private \
+    && useradd --system --uid 10001 --gid spring --home-dir /app --shell /usr/sbin/nologin spring \
+    && mkdir -p /data/uploads/public /data/uploads/private \
     && chown -R 10001:10001 /data/uploads
 
 COPY --chown=10001:10001 --from=build /app/target/*-exec.jar /app/app.jar
-COPY docker-entrypoint.sh /usr/local/bin/docker-entrypoint.sh
-RUN chmod 0755 /usr/local/bin/docker-entrypoint.sh
 
+USER 10001:10001
 EXPOSE 8026
-ENTRYPOINT ["/usr/local/bin/docker-entrypoint.sh"]
+ENTRYPOINT ["java", "-XX:MaxRAMPercentage=75.0", "-jar", "/app/app.jar"]
