@@ -21,6 +21,8 @@
         <dependency-check.version>9.0.7</dependency-check.version>
         <!-- Allows disabling dependency-check in environments without NVD access -->
         <dependency-check.skip>false</dependency-check.skip>
+            <httpclient5.version>5.6.4</httpclient5.version>
+        <tomcat.version>11.0.29</tomcat.version>
     </properties>
 
     <repositories>
