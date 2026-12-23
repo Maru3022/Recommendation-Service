@@ -96,44 +96,52 @@ flowchart TD
 
 ## 🔌 API
 
-Префикс API — /api/v1.
+Все пользовательские методы получают пользователя через заголовок `X-User-Id`; отдельный `userId` в query/path для этих операций не передаётся. В интеграционном сценарии заголовок устанавливает API Gateway после проверки JWT.
 
 ### Feed
 
 | Метод | Endpoint | Назначение |
 |---|---|---|
-| GET | /feed/personalized?userId=&page=&size= | Персональная лента |
-| GET | /feed/following?userId=&page=&size= | Лента подписок |
-| GET | /feed/trending?page=&size= | Популярные публикации |
-| GET | /feed/collaborative?userId=&limit= | Collaborative candidates |
-| GET | /feed/content-based?userId=&limit= | Content-based candidates |
-| GET | /feed/social?userId=&limit= | Social candidates |
-| POST | /feed/action | Зафиксировать действие пользователя |
-| POST | /feed/invalidate?userId= | Сбросить кэш ленты |
+| GET | `/api/v1/feed/personalized?page=0&size=20` | Персональная лента; `X-User-Id` |
+| GET | `/api/v1/feed/following?page=0&size=20` | Лента подписок; `X-User-Id` |
+| GET | `/api/v1/feed/trending?page=0&size=20` | Популярные публикации; `X-User-Id` |
+| GET | `/api/v1/feed/collaborative?limit=20` | Collaborative candidates; `X-User-Id` |
+| GET | `/api/v1/feed/content-based?limit=20` | Content-based candidates; `X-User-Id` |
+| GET | `/api/v1/feed/social?limit=20` | Social candidates; `X-User-Id` |
+| POST | `/api/v1/feed/action` | Зафиксировать действие пользователя; `X-User-Id` |
+| POST | `/api/v1/feed/invalidate` | Сбросить кэш ленты текущего пользователя; `X-User-Id` |
 
 ### Posts и social graph
 
 | Метод | Endpoint | Назначение |
 |---|---|---|
-| POST | /posts | Создать публикацию |
-| GET | /posts/{postId} | Получить публикацию |
-| GET | /posts/author/{authorId} | Публикации автора |
-| DELETE | /posts/{postId} | Удалить свою публикацию |
-| POST | /posts/{postId}/actions | Зафиксировать действие над публикацией |
-| GET | /posts/{userId}/history | История действий пользователя |
-| POST | /social/{userId}/follow/{targetId} | Подписаться |
-| DELETE | /social/{userId}/follow/{targetId} | Отписаться |
-| GET | /social/{userId}/following | Список подписок |
-| GET | /social/{userId}/followers | Список подписчиков |
+| POST | `/api/v1/posts` | Создать публикацию; `X-User-Id` |
+| GET | `/api/v1/posts/{postId}` | Получить публикацию; `X-User-Id` |
+| DELETE | `/api/v1/posts/{postId}` | Удалить свою публикацию; `X-User-Id` |
+| POST | `/api/v1/posts/{postId}/actions` | Зафиксировать действие над публикацией; `X-User-Id` |
+| GET | `/api/v1/posts/history` | История действий текущего пользователя; `X-User-Id` |
+| POST | `/api/v1/social/follow/{targetId}` | Подписаться на пользователя; `X-User-Id` |
+| DELETE | `/api/v1/social/follow/{targetId}` | Отписаться; `X-User-Id` |
+| GET | `/api/v1/social/following` | Список подписок текущего пользователя; `X-User-Id` |
+| GET | `/api/v1/social/followers` | Список подписчиков текущего пользователя; `X-User-Id` |
+
+### Media
+
+| Метод | Endpoint | Назначение |
+|---|---|---|
+| POST | `/api/v1/media` | Загрузить файл в multipart-поле `file` (до 25 MB) |
+| GET | `/api/v1/media/{name}` | Скачать файл |
+
+Контроллер проверяет тип содержимого и сигнатуру загружаемого файла; поддерживаются изображения, видео, PDF и текстовые/офисные форматы из реализации.
 
 ### Semantic search и диагностика
 
 | Метод | Endpoint | Назначение |
 |---|---|---|
-| POST | /semantic/search | Семантический поиск |
-| GET | /swagger-ui.html | Swagger UI |
-| GET | /actuator/health | Health check |
-| GET | /actuator/prometheus | Метрики |
+| POST | `/api/v1/search/search` | Семантический поиск; `X-User-Id` |
+| GET | `/swagger-ui.html` | Swagger UI |
+| GET | `/actuator/health` | Health check |
+| GET | `/actuator/prometheus` | Метрики |
 
 ## 🗺 Архитектура и данные
 
