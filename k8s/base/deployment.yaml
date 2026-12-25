@@ -22,6 +22,15 @@ spec:
         prometheus.io/path: /actuator/prometheus
         prometheus.io/port: "8080"
     spec:
+      automountServiceAccountToken: false
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 10001
+        runAsGroup: 10001
+        fsGroup: 10001
+        fsGroupChangePolicy: OnRootMismatch
+        seccompProfile:
+          type: RuntimeDefault
       imagePullSecrets:
         - name: ghcr-pull-secret
       terminationGracePeriodSeconds: 45
@@ -35,6 +44,10 @@ spec:
                 secretKeyRef:
                   name: fitflow-internal-secrets
                   key: INTERNAL_GATEWAY_SECRET
+            - name: FITFLOW_AI_EXTERNAL_PROCESSING_ENABLED
+              value: "false"
+            - name: JAVA_TOOL_OPTIONS
+              value: "-Djava.io.tmpdir=/tmp -XX:MaxRAMPercentage=75.0"
           ports:
             - name: http
               containerPort: 8080
@@ -43,6 +56,19 @@ spec:
                 name: recommendation-service-config
             - secretRef:
                 name: recommendation-service-secrets
+          securityContext:
+            allowPrivilegeEscalation: false
+            runAsNonRoot: true
+            runAsUser: 10001
+            runAsGroup: 10001
+            readOnlyRootFilesystem: true
+            capabilities:
+              drop: ["ALL"]
+          volumeMounts:
+            - name: tmp
+              mountPath: /tmp
+            - name: media
+              mountPath: /data/uploads
           resources:
             requests:
               cpu: 250m
@@ -64,3 +90,10 @@ spec:
             initialDelaySeconds: 20
             periodSeconds: 10
             timeoutSeconds: 3
+      volumes:
+        - name: media
+          persistentVolumeClaim:
+            claimName: recommendation-media
+        - name: tmp
+          emptyDir:
+            sizeLimit: 64Mi

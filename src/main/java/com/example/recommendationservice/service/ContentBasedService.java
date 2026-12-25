@@ -40,7 +40,7 @@ public class ContentBasedService {
         try {
             return performKnnSearch(embedding, limit, excludeIds, viewed);
         } catch (Exception e) {
-            log.warn("kNN search failed, falling back: {}", e.getMessage());
+            log.warn("kNN search failed, falling back (errorType={})", e.getClass().getSimpleName());
             return getFallbackPosts(userId, limit, excludeIds);
         }
     }
@@ -73,7 +73,7 @@ public class ContentBasedService {
                     .limit(limit)
                     .collect(Collectors.toList());
         } catch (Exception e) {
-            log.error("kNN search error: {}", e.getMessage());
+            log.error("kNN search error (errorType={})", e.getClass().getSimpleName());
             throw new RuntimeException("kNN search failed", e);
         }
     }

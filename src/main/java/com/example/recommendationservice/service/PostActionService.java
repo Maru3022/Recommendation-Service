@@ -8,6 +8,8 @@ import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.data.redis.core.RedisTemplate;
 import org.springframework.stereotype.Service;
+import org.springframework.http.HttpStatus;
+import org.springframework.web.server.ResponseStatusException;
 
 import java.time.Instant;
 import java.util.List;
@@ -40,6 +42,7 @@ public class PostActionService {
 
     private final PostActionRepository postActionRepository;
     private final PostSearchRepository postSearchRepository;
+    private final PostVisibilityPolicy visibilityPolicy;
     private final RedisTemplate<String, Object> redisTemplate;
 
     // -------------------------------------------------------------------------
@@ -47,6 +50,10 @@ public class PostActionService {
     // -------------------------------------------------------------------------
 
     public PostAction trackAction(String userId, String postId, String actionType) {
+        PostDoc targetPost = postSearchRepository.findById(postId)
+                .filter(post -> visibilityPolicy.canView(post, userId))
+                .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND));
+
         PostAction.ActionType actionTypeEnum = PostAction.ActionType.valueOf(actionType.toUpperCase());
         PostAction action = PostAction.builder()
                 .postId(postId)
@@ -56,7 +63,7 @@ public class PostActionService {
                 .build();
 
         postActionRepository.save(action);
-        log.debug("Tracked action {} for user {} on post {}", actionType, userId, postId);
+        log.debug("Tracked post action");
 
         updateUserPreferences(postId, userId, actionType);
         return action;
@@ -121,7 +128,8 @@ public class PostActionService {
             }
 
         } catch (Exception e) {
-            log.warn("Failed to update preferences for user {} on post {}: {}", userId, postId, e.getMessage());
+            log.warn("Failed to update post preferences (errorType={})",
+                    e.getClass().getSimpleName());
         }
     }
 
@@ -139,10 +147,11 @@ public class PostActionService {
 
             if (topCategory != null) {
                 redisTemplate.opsForValue().set("user:" + userId + ":fav_category", topCategory.toString());
-                log.debug("Updated fav_category for user {}: {}", userId, topCategory);
+                log.debug("Updated favorite category preference");
             }
         } catch (Exception e) {
-            log.warn("Failed to update fav_category for user {}: {}", userId, e.getMessage());
+            log.warn("Failed to update favorite category preference (errorType={})",
+                    e.getClass().getSimpleName());
         }
     }
 
@@ -168,9 +177,10 @@ public class PostActionService {
             }
 
             redisTemplate.opsForValue().set(key, updated);
-            log.debug("Updated interest embedding for user {}", userId);
+            log.debug("Updated interest embedding");
         } catch (Exception e) {
-            log.warn("Failed to update interest embedding for user {}: {}", userId, e.getMessage());
+            log.warn("Failed to update interest embedding (errorType={})",
+                    e.getClass().getSimpleName());
         }
     }
 

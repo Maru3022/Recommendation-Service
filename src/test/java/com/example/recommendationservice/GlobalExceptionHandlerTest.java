@@ -26,10 +26,10 @@ class GlobalExceptionHandlerTest {
     @Test
     void handleIllegalArgument_returns400() {
         ResponseEntity<ErrorResponse> response =
-                handler.handleIllegalArgument(new IllegalArgumentException("size must be between 1 and 100"));
+                handler.handleIllegalArgument(new IllegalArgumentException("private-detail"));
 
         assertEquals(HttpStatus.BAD_REQUEST, response.getStatusCode());
-        assertEquals("size must be between 1 and 100", response.getBody().getMessage());
+        assertEquals("Invalid request", response.getBody().getMessage());
     }
 
     @Test
@@ -44,9 +44,9 @@ class GlobalExceptionHandlerTest {
     @Test
     void handleIllegalState_returns409() {
         ResponseEntity<ErrorResponse> response =
-                handler.handleIllegalState(new IllegalStateException("conflict"));
+                handler.handleIllegalState(new IllegalStateException("private-detail"));
 
         assertEquals(HttpStatus.CONFLICT, response.getStatusCode());
-        assertEquals("conflict", response.getBody().getMessage());
+        assertEquals("Request cannot be completed", response.getBody().getMessage());
     }
 }
