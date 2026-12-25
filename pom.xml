@@ -5,7 +5,7 @@
     <parent>
         <groupId>org.springframework.boot</groupId>
         <artifactId>spring-boot-starter-parent</artifactId>
-        <version>3.4.2</version> <relativePath/>
+        <version>3.5.14</version> <relativePath/>
     </parent>
 
     <groupId>com.example</groupId>
@@ -14,7 +14,9 @@
 
     <properties>
         <java.version>21</java.version>
-        <spring-cloud.version>2024.0.0</spring-cloud.version>
+        <spring-cloud.version>2025.0.3</spring-cloud.version>
+        <postgresql.version>42.7.12</postgresql.version>
+        <spring-kafka.version>3.3.16</spring-kafka.version>
         <sonar.organization>your-organization</sonar.organization>
         <sonar.host.url>https://sonarcloud.io</sonar.host.url>
         <dependency-check.version>9.0.7</dependency-check.version>
