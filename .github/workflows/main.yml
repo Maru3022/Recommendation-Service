@@ -49,6 +49,8 @@ jobs:
             --name "$CONTAINER" \
             --read-only \
             --tmpfs /tmp:rw,noexec,nosuid,size=64m \
+            --tmpfs /run:rw,noexec,nosuid,size=8m,uid=101,gid=101 \
+            --tmpfs /var/cache/nginx:rw,noexec,nosuid,size=32m,uid=101,gid=101 \
             --add-host api-gateway:127.0.0.1 \
             --publish 127.0.0.1:18080:8080 \
             "$IMAGE"
