@@ -37,5 +37,9 @@
       "last 1 safari version"
     ]
   },
-  "proxy": "http://localhost:8026"
+  "proxy": "http://localhost:8026",
+  "overrides": {
+    "domutils": "4.1.0",
+    "websocket-driver": "0.8.2"
+  }
 }
