@@ -198,6 +198,8 @@ curl http://localhost:8026/actuator/health
 
 С observability-стеком:
 
+Вариант ниже подключает компоненты мониторинга к общей локальной сети FitFlow `fitflow-local_default`. Сначала запустите основной стек из репозитория [fitflow-local](https://github.com/Maru3022/fitflow-local), чтобы Docker создал эту внешнюю сеть. Без неё Compose-overlay завершится ошибкой.
+
 ```bash
 docker compose -f docker-compose.yml -f docker-compose.observability.yml up -d
 ```
