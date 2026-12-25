@@ -1,229 +1,221 @@
+<div align="center">
+
 # 🤖 Recommendation Service
 
-AI-сервис персонализированных рекомендаций фитнес-платформы [FitFlow](https://github.com/Maru3022/project-hub) — гибридная лента (collaborative + content-based + social + trending), социальный граф и семантический поиск на векторных embeddings с RAG-объяснением результатов.
+**Персональная лента, социальный граф и семантический поиск FitFlow.**
 
-[![Java](https://img.shields.io/badge/Java-21-orange?logo=openjdk)](.)
-[![Spring Boot](https://img.shields.io/badge/Spring%20Boot-3.4.2-brightgreen?logo=spring)](.)
-[![Spring AI](https://img.shields.io/badge/Spring%20AI-OpenAI-412991?logo=openai)](.)
-[![Elasticsearch](https://img.shields.io/badge/Elasticsearch-kNN%20vector%20search-005571?logo=elasticsearch)](.)
-[![Redis](https://img.shields.io/badge/Redis-Cache-DC382D?logo=redis)](.)
-[![Observability](https://img.shields.io/badge/Observability-Prometheus%20%2B%20Grafana%20%2B%20Loki-F46800?logo=grafana)](.)
-[![CI/CD](https://img.shields.io/badge/CI%2FCD-OWASP%20%2B%20SBOM%20%2B%20Trivy-2088FF?logo=githubactions)](.)
+[FitFlow overview](https://github.com/Maru3022/project-hub) · [GitHub Actions](https://github.com/Maru3022/Recommendation-Service/actions)
+
+![Java 21](https://img.shields.io/badge/Java-21-orange?logo=openjdk)
+![Spring Boot](https://img.shields.io/badge/Spring%20Boot-3.4.2-6DB33F?logo=springboot)
+![Spring AI](https://img.shields.io/badge/Spring%20AI-OpenAI-412991?logo=openai)
+![Elasticsearch](https://img.shields.io/badge/Elasticsearch-kNN-005571?logo=elasticsearch)
+![PostgreSQL](https://img.shields.io/badge/PostgreSQL-data-4169E1?logo=postgresql)
+![Redis](https://img.shields.io/badge/Redis-cache-DC382D?logo=redis)
+
+</div>
 
 ---
 
-## Что делает сервис
+## 🧠 Что делает сервис
 
-Не «ещё один список постов по дате создания», а полноценный recommendation-движок:
+Recommendation Service формирует персональную ленту FitFlow, учитывая интересы пользователя, социальные связи, похожих пользователей, популярность и свежесть публикаций. Дополнительно сервис предоставляет API постов, социального графа и семантического поиска.
 
-- **Гибридная персональная лента** — финальный скор поста собирается из четырёх независимых источников кандидатов с настраиваемыми весами.
-- **Семантический поиск (RAG)** — свободный текстовый запрос превращается в вектор, ищется kNN-поиском в Elasticsearch, а GPT объясняет, почему результат релевантен.
-- **Социальный граф** — подписки/подписчики, лента «только от тех, кого я читаю».
-- **Трендовый раздел** — глобально популярные посты за скользящее окно, с фоновым пересчётом и кэшированием в Redis.
-- **Учёт интересов в реальном времени** — действия пользователя (лайк/коммент/шер/сохранение) обновляют его embedding интересов через экспоненциальное скользящее среднее (EMA), без переобучения модели.
+## 🧭 Навигация
 
-## Гибридный алгоритм ранжирования
+- [Возможности](#-возможности)
+- [Как строится лента](#-как-строится-лента)
+- [AI и семантический поиск](#-ai-и-семантический-поиск)
+- [API](#-api)
+- [Архитектура](#-архитектура-и-данные)
+- [Запуск](#-локальный-запуск)
+- [Экосистема](#-экосистема-fitflow)
 
-```
-score = 0.35 × social + 0.25 × collaborative + 0.20 × content + 0.15 × trending + 0.05 × freshness
-```
+## 🚀 Возможности
 
-| Источник | Как считается |
+| Возможность | Что даёт |
 |---|---|
-| **Social** | посты от тех, на кого подписан пользователь |
-| **Collaborative** | kNN по похожим пользователям (схожесть профилей, кэш в Redis на 6 часов) |
-| **Content-based** | косинусная близость embedding-вектора поста к вектору интересов пользователя |
-| **Trending** | engagement-score (лайки/комменты/сохранения/шеры) за скользящее окно **72 часа** |
-| **Freshness** | экспоненциальное затухание по возрасту поста, half-life ≈ **48 часов** |
+| Персональная лента | Сочетает несколько сигналов ранжирования |
+| Following feed | Показывает публикации авторов, на которых подписан пользователь |
+| Trending | Выделяет популярные публикации за скользящее временное окно |
+| Social graph | Подписки, подписчики и действия пользователя |
+| Semantic search | Векторный поиск по содержимому публикаций |
+| AI explanation | Формирует объяснение релевантности результатов поиска |
+| Interest profile | Обновляет вектор интересов на основе пользовательских действий |
 
-Кандидаты собираются параллельно из всех источников, дедуплицируются, после чего применяется:
-- **diversity guard** — не больше **2 постов одного автора** на страницу выдачи;
-- **negative signals** — посты от заглушенных (`muted`) пользователей исключаются ещё на этапе кандидатов.
+## 🎯 Как строится лента
 
-Все веса и пороги — не захардкожены, а вынесены в конфиг (`recommendation.feed.weights.*`, `recommendation.feed.trending-window-hours`, `recommendation.feed.freshness-half-life-hours`...) — ранжирование можно A/B-тестировать без пересборки приложения.
+Текущая базовая формула ранжирования:
 
-## AI / RAG семантический поиск
-
-```
-Текстовый запрос
-      │
-      ▼
-EmbeddingService → OpenAI text-embedding-ada-002 (1536-dim вектор)
-      │
-      ▼
-Elasticsearch kNN-поиск по полю posts.embedding
-      │  (если kNN не дал результатов)
-      ▼
-Fallback: multi_match по text / tags / category
-      │
-      ▼
-GPT-4o-mini объясняет, почему каждый пост релевантен запросу
+```text
+score = 0.35 × social
+      + 0.25 × collaborative
+      + 0.20 × content
+      + 0.15 × trending
+      + 0.05 × freshness
 ```
 
-Тот же `EmbeddingService` считает векторы и для интересов пользователя: при каждом значимом действии (like/save/share) embedding профиля обновляется через EMA (`recommendation.action.interest-embedding-alpha-percent`) — это и есть источник вектора для content-based кандидатов, без отдельного ML-пайплайна обучения.
+| Сигнал | Смысл |
+|---|---|
+| Social | Публикации авторов, на которых подписан пользователь |
+| Collaborative | Публикации от пользователей с похожими интересами |
+| Content-based | Семантическая близость контента интересам пользователя |
+| Trending | Engagement за скользящее окно 72 часа |
+| Freshness | Уменьшение веса старых публикаций |
 
-## API
+После сбора кандидаты дедуплицируются. Diversity guard ограничивает количество публикаций одного автора, а negative signals позволяют исключать скрытых пользователей.
 
-### Feed API (`/api/v1/feed`)
+<details>
+<summary><strong>Факторы ранжирования подробнее</strong></summary>
 
-| Method | Endpoint | Описание |
+- Для collaborative signal используется поиск похожих пользователей; результат кэшируется в Redis.
+- Content-based signal сравнивает embedding публикации с embedding интересов пользователя.
+- Trending учитывает действия аудитории за окно времени.
+- Freshness использует экспоненциальное затухание по возрасту публикации.
+- Веса и часть параметров вынесены в конфигурацию приложения.
+
+</details>
+
+## 🔎 AI и семантический поиск
+
+```mermaid
+flowchart TD
+    Query[Текстовый запрос] --> Embed[Embedding Service]
+    Embed --> Vector[Embedding vector]
+    Vector --> KNN[Elasticsearch kNN]
+    KNN -->|нет подходящих результатов| Fallback[Full-text fallback]
+    KNN --> Results[Результаты поиска]
+    Fallback --> Results
+    Results --> Explain[AI explanation]
+    Explain --> Response[API response]
+```
+
+Сервис использует embeddings для семантического поиска и формирования профиля интересов. Elasticsearch выполняет kNN-поиск, а при необходимости применяется текстовый fallback. AI-пояснение помогает объяснить, почему найденный материал может быть релевантен запросу.
+
+> Для вызовов внешнего AI-провайдера требуется соответствующая конфигурация и API key. Не добавляйте ключи в Git.
+
+## 🔌 API
+
+Все пользовательские методы получают пользователя через заголовок `X-User-Id`; отдельный `userId` в query/path для этих операций не передаётся. В интеграционном сценарии заголовок устанавливает API Gateway после проверки JWT.
+
+### Feed
+
+| Метод | Endpoint | Назначение |
 |---|---|---|
-| `GET` | `/feed/personalized?userId=&page=&size=` | Гибридная персональная лента (все 5 сигналов) |
-| `GET` | `/feed/following?userId=&page=&size=` | Хронологическая лента только от подписок |
-| `GET` | `/feed/trending?page=&size=` | Глобальные трендовые посты (окно 72 часа) |
-| `GET` | `/feed/collaborative?userId=&limit=` | Только collaborative-filtering кандидаты |
-| `GET` | `/feed/content-based?userId=&limit=` | Только content-based кандидаты (семантическая близость) |
-| `GET` | `/feed/social?userId=&limit=` | Только посты от подписок |
-| `POST` | `/feed/action` | Зафиксировать действие пользователя (VIEW/LIKE/COMMENT/SHARE/SAVE) |
-| `POST` | `/feed/invalidate?userId=` | Сбросить кэш ленты пользователя |
+| GET | `/api/v1/feed/personalized?page=0&size=20` | Персональная лента; `X-User-Id` |
+| GET | `/api/v1/feed/following?page=0&size=20` | Лента подписок; `X-User-Id` |
+| GET | `/api/v1/feed/trending?page=0&size=20` | Популярные публикации; `X-User-Id` |
+| GET | `/api/v1/feed/collaborative?limit=20` | Collaborative candidates; `X-User-Id` |
+| GET | `/api/v1/feed/content-based?limit=20` | Content-based candidates; `X-User-Id` |
+| GET | `/api/v1/feed/social?limit=20` | Social candidates; `X-User-Id` |
+| POST | `/api/v1/feed/action` | Зафиксировать действие пользователя; `X-User-Id` |
+| POST | `/api/v1/feed/invalidate` | Сбросить кэш ленты текущего пользователя; `X-User-Id` |
 
-### Post API (`/api/v1/posts`)
+### Posts и social graph
 
-| Method | Endpoint | Описание |
+| Метод | Endpoint | Назначение |
 |---|---|---|
-| `POST` | `/posts` | Создать пост |
-| `GET` | `/posts/{postId}` | Получить пост по id |
-| `GET` | `/posts/author/{authorId}` | Посты конкретного автора |
-| `DELETE` | `/posts/{postId}` | Удалить пост (только автор) |
-| `POST` | `/posts/{postId}/actions` | Зафиксировать действие (VIEW/LIKE/COMMENT/SHARE/SAVE/HIDE/REPORT) |
-| `GET` | `/posts/{userId}/history` | История действий пользователя |
+| POST | `/api/v1/posts` | Создать публикацию; `X-User-Id` |
+| GET | `/api/v1/posts/{postId}` | Получить публикацию; `X-User-Id` |
+| DELETE | `/api/v1/posts/{postId}` | Удалить свою публикацию; `X-User-Id` |
+| POST | `/api/v1/posts/{postId}/actions` | Зафиксировать действие над публикацией; `X-User-Id` |
+| GET | `/api/v1/posts/history` | История действий текущего пользователя; `X-User-Id` |
+| POST | `/api/v1/social/follow/{targetId}` | Подписаться на пользователя; `X-User-Id` |
+| DELETE | `/api/v1/social/follow/{targetId}` | Отписаться; `X-User-Id` |
+| GET | `/api/v1/social/following` | Список подписок текущего пользователя; `X-User-Id` |
+| GET | `/api/v1/social/followers` | Список подписчиков текущего пользователя; `X-User-Id` |
 
-### Social Graph API (`/api/v1/social`)
+### Media
 
-| Method | Endpoint | Описание |
+| Метод | Endpoint | Назначение |
 |---|---|---|
-| `POST` | `/social/{userId}/follow/{targetId}` | Подписаться |
-| `DELETE` | `/social/{userId}/follow/{targetId}` | Отписаться |
-| `GET` | `/social/{userId}/following` | На кого подписан пользователь |
-| `GET` | `/social/{userId}/followers` | Кто подписан на пользователя |
+| POST | `/api/v1/media` | Загрузить файл в multipart-поле `file` (до 25 MB) |
+| GET | `/api/v1/media/{name}` | Скачать файл |
 
-### Semantic Search API (`/api/v1/semantic`)
+Контроллер проверяет тип содержимого и сигнатуру загружаемого файла; поддерживаются изображения, видео, PDF и текстовые/офисные форматы из реализации.
 
-| Method | Endpoint | Описание |
+### Semantic search и диагностика
+
+| Метод | Endpoint | Назначение |
 |---|---|---|
-| `POST` | `/semantic/search` | Семантический поиск по векторным embeddings с AI-объяснением релевантности |
+| POST | `/api/v1/search/search` | Семантический поиск; `X-User-Id` |
+| GET | `/swagger-ui.html` | Swagger UI |
+| GET | `/actuator/health` | Health check |
+| GET | `/actuator/prometheus` | Метрики |
 
-### Технические эндпоинты
+## 🗺 Архитектура и данные
 
-| Endpoint | Описание |
-|---|---|
-| `/swagger-ui.html` | OpenAPI / Swagger UI |
-| `/actuator/health`, `/actuator/metrics`, `/actuator/prometheus` | Health-check и метрики |
-
-## Архитектура и интеграция с платформой
-
-```
-                              ┌──────────────────┐
-                              │   API Gateway      │
-                              └────────┬──────────┘
-                                       │ /api/recommendations/**
-                                       ▼
-                          ┌─────────────────────────┐       register      ┌────────────┐
-                          │  Recommendation Service   ├─────────────────────►   Eureka    │
-                          └────────────┬────────────┘                     └────────────┘
-                                       │
-          ┌─────────────┬──────────────┼───────────────┬────────────────┐
-          ▼             ▼              ▼               ▼                ▼
-     PostgreSQL      Redis          Elasticsearch   Apache Kafka     OpenAI API
-   (posts, actions  (similar_users, (posts + user   training.created (embeddings,
-    social graph)    trending,       embeddings,    → TrainingEventConsumer  GPT-4o-mini)
-                      feed cache)    kNN-индекс)
+```mermaid
+flowchart LR
+    Gateway[API Gateway] --> Service[Recommendation Service]
+    Service <--> Eureka[(Eureka)]
+    Service --> PostgreSQL[(PostgreSQL)]
+    Service --> Redis[(Redis)]
+    Service --> Elastic[(Elasticsearch)]
+    Kafka{{Kafka}} --> Service
+    Service --> AI[External AI provider]
+    Service --> Observability[Metrics / logs]
 ```
 
-Сервис слушает доменные события других сервисов платформы (`TrainingEventConsumer` на топик `training.created`) — например, тренировки пользователя могут влиять на контентные рекомендации без прямого синхронного вызова Training Service.
-
-## Observability
-
-Самый насыщенный observability-стек в платформе — поднимается отдельным compose-файлом:
-
-```bash
-docker compose -f docker-compose.yml -f docker-compose.observability.yml up -d
-```
-
-| Компонент | Назначение |
+| Компонент | Роль |
 |---|---|
-| **Prometheus** | сбор метрик (`/actuator/prometheus`) + готовые `alerts.yml` для Alertmanager |
-| **Grafana** | дашборды `recommendation-overview` (метрики) и `recommendation-logs` (логи), `admin`/`admin` на `localhost:3000` |
-| **Loki + Promtail** | централизованный сбор и индексация логов контейнеров |
-| **Correlation-id** | сквозной `CorrelationIdFilter` — один запрос можно протрассировать от лога до лога через все сервисы |
+| PostgreSQL | Публикации, действия и социальные связи |
+| Redis | Кэш ленты, trending и похожих пользователей |
+| Elasticsearch | Полнотекстовый и kNN-поиск |
+| Kafka | Получение доменных событий платформы |
+| Eureka | Service discovery |
+| Prometheus / Grafana / Loki | Метрики и логирование |
 
-## DevSecOps в CI/CD
+## 🧰 Технологический стек
 
-Pipeline на GitHub Actions (~460 строк) — самый требовательный в платформе:
+Java 21 · Spring Boot 3.4.2 · Spring AI · Spring Data JPA · PostgreSQL · Redis · Elasticsearch · Spring Kafka · Netflix Eureka Client · Resilience4j · Prometheus · Grafana · Loki · Docker · Kubernetes · Kustomize.
 
-| Этап | Что делает |
-|---|---|
-| **Tests** | юнит- и интеграционные тесты на нескольких версиях JDK, с покрытием |
-| **OWASP Dependency-Check** | аудит уязвимостей Maven-зависимостей, с кэшированием базы CVE |
-| **SBOM (CycloneDX)** | генерация Software Bill of Materials для образа |
-| **Kubernetes Validate** | рендер Kustomize-оверлеев (staging/production) + валидация через `kubeconform` **до** деплоя |
-| **Docker Build & Push** | multi-stage сборка, скан образа, публикация в GHCR |
-| **Deploy to Staging** | автоматический деплой по прохождении всех проверок |
+## ⚡ Локальный запуск
 
-## Технологический стек
-
-| Категория | Технологии |
-|---|---|
-| Язык / Framework | Java 21, Spring Boot 3.4.2 |
-| AI / ML | Spring AI, OpenAI Embeddings (`text-embedding-ada-002`, 1536-dim), GPT-4o-mini |
-| Поиск | Elasticsearch (kNN vector search + full-text fallback) |
-| Данные | Spring Data JPA, PostgreSQL, HikariCP |
-| Кэш | Redis (похожие пользователи, trending, кэш ленты) |
-| Messaging | Spring Kafka (consumer доменных событий платформы) |
-| Отказоустойчивость | Resilience4j (circuit breaker) |
-| Service Discovery | Netflix Eureka Client |
-| Observability | Prometheus, Grafana, Loki, Promtail, structured JSON logging (Logstash encoder) |
-| Тестирование | JUnit 5, Mockito, integration-тесты (20 тестовых файлов) |
-| Безопасность | OWASP Dependency-Check, CycloneDX SBOM |
-| Контейнеризация / Deploy | Docker, Kubernetes + Kustomize (`base` / `overlays/staging` / `overlays/production`), HPA, PodDisruptionBudget |
-| Frontend (демо) | React + Tailwind CSS — лента, выбор пользователя, карточки постов |
-
-## Локальный запуск
-
-### Вариант 1 — всё через Docker Compose (рекомендуется)
+### Docker Compose — рекомендуемый вариант
 
 ```bash
 git clone https://github.com/Maru3022/Recommendation-Service.git
 cd Recommendation-Service
-cp .env.example .env        # при желании укажите OPENAI_API_KEY для AI-функций
+cp .env.example .env
 docker compose up -d
 ```
 
-Поднимутся PostgreSQL, Redis, Elasticsearch, Kafka и сам сервис. Проверка готовности:
+Для AI-функций настройте OPENAI_API_KEY в локальном .env. Не публикуйте этот файл и не передавайте ключ в Git.
+
+Проверить состояние:
 
 ```bash
 docker compose ps
 curl http://localhost:8026/actuator/health
 ```
 
-С observability-стеком:
+### С observability stack
 
 ```bash
 docker compose -f docker-compose.yml -f docker-compose.observability.yml up -d
 ```
 
-### Вариант 2 — локальная сборка
+### Локальная сборка
 
 ```bash
-./mvnw clean package -DskipTests
-java -jar target/recommendation-service-*.jar
+./mvnw clean verify
 ```
 
-| Что | Где |
+## 🔗 Экосистема FitFlow
+
+| Репозиторий | Роль |
 |---|---|
-| API | `http://localhost:8026` |
-| Swagger UI | `http://localhost:8026/swagger-ui.html` |
-| Grafana | `http://localhost:3000` (`admin`/`admin`) |
-| Frontend-демо | `cd frontend && npm install && npm start` |
+| [project-hub](https://github.com/Maru3022/project-hub) | Архитектурная карта |
+| [API_Gateway](https://github.com/Maru3022/API_Gateway) | Входной шлюз |
+| [Eureka-server](https://github.com/Maru3022/Eureka-server) | Service discovery |
+| [Saga-Orchestrator](https://github.com/Maru3022/Saga-Orchestrator) | Saga coordination |
+| [Training-Servive](https://github.com/Maru3022/Training-Servive) | Тренировки и упражнения |
+| [Trains-Service](https://github.com/Maru3022/Trains-Service) | Прогресс и статистика |
+| [Training-Nutrition](https://github.com/Maru3022/Training-Nutrition) | Питание |
+| [Training_Notification](https://github.com/Maru3022/Training_Notification) | Уведомления |
+| [fitflow-local](https://github.com/Maru3022/fitflow-local) | Интеграционный runtime |
 
-## Связанные репозитории
+---
 
-Часть микросервисной платформы [FitFlow](https://github.com/Maru3022/project-hub):
-
-- [API Gateway](https://github.com/Maru3022/API_Gateway)
-- [Eureka Server](https://github.com/Maru3022/Eureka-server)
-- [Saga Orchestrator](https://github.com/Maru3022/Saga-Orchestrator)
-- [Training Service](https://github.com/Maru3022/Training-Servive)
-- [Trains Service](https://github.com/Maru3022/Trains-Service)
-- [Nutrition Service](https://github.com/Maru3022/Training-Nutrition)
-- [Notification Service](https://github.com/Maru3022/Training_Notification)
+<p align="center"><sub>Recommendation Service · signals → ranking → personalized experience</sub></p>
