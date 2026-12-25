@@ -1,5 +1,6 @@
-# Observability stack only — use when the app and dependencies run outside Docker.
-# Start with: docker compose -f docker-compose.observability.yml up -d
+# Optional overlay that attaches observability containers to the local FitFlow network.
+# Start the fitflow-local Compose stack first so the external fitflow-local_default network exists.
+# Then use: docker compose -f docker-compose.yml -f docker-compose.observability.yml up -d
 
 name: recommendation-service
 
