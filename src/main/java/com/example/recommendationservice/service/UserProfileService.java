@@ -92,7 +92,7 @@ public class UserProfileService {
         try {
             return objectMapper.readValue(json, new TypeReference<float[]>() {});
         } catch (Exception e) {
-            log.warn("Failed to deserialize embedding: {}", e.getMessage());
+            log.warn("Failed to deserialize embedding (errorType={})", e.getClass().getSimpleName());
             return null;
         }
     }
@@ -101,7 +101,7 @@ public class UserProfileService {
         try {
             return objectMapper.writeValueAsString(embedding);
         } catch (Exception e) {
-            log.warn("Failed to serialize embedding: {}", e.getMessage());
+            log.warn("Failed to serialize embedding (errorType={})", e.getClass().getSimpleName());
             return null;
         }
     }
@@ -114,7 +114,8 @@ public class UserProfileService {
             doc.setUpdatedAt(Instant.now());
             userProfileSearchRepository.save(doc);
         } catch (Exception e) {
-            log.warn("Failed to sync user embedding to Elasticsearch for {}: {}", userId, e.getMessage());
+            log.warn("Failed to sync user embedding to Elasticsearch (errorType={})",
+                    e.getClass().getSimpleName());
         }
     }
 }

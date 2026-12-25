@@ -26,7 +26,6 @@ import java.util.Set;
 @Validated
 @RequiredArgsConstructor
 @Slf4j
-@CrossOrigin(origins = {"http://localhost:3000", "http://localhost:8080"})
 @Tag(name = "Social Graph API", description = "Follow / unfollow and social graph queries")
 public class SocialController {
 
@@ -42,7 +41,7 @@ public class SocialController {
             @RequestHeader("X-User-Id") String userId,
             @PathVariable @NotBlank @Size(max = 50) String targetId) {
 
-        log.info("Follow | {} → {}", userId, targetId);
+        log.info("Processing follow request");
         socialGraphService.follow(userId, targetId);
         return ResponseEntity.ok().build();
     }
@@ -54,7 +53,7 @@ public class SocialController {
             @RequestHeader("X-User-Id") String userId,
             @PathVariable @NotBlank @Size(max = 50) String targetId) {
 
-        log.info("Unfollow | {} → {}", userId, targetId);
+        log.info("Processing unfollow request");
         socialGraphService.unfollow(userId, targetId);
         return ResponseEntity.noContent().build();
     }

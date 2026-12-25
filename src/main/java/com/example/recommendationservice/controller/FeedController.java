@@ -50,7 +50,7 @@ public class FeedController {
             @Parameter(description = "Page size") @RequestParam(defaultValue = "20") @Min(1) @Max(100) int size,
             @Parameter(description = "Post IDs to exclude") @RequestParam(required = false) Set<String> excludePostIds
     ) {
-        log.info("Getting personalized feed for user {}, page {}, size {}", userId, page, size);
+        log.info("Getting personalized feed, page {}, size {}", page, size);
         
         FeedRequest request = new FeedRequest();
         request.setUserId(userId);
@@ -69,7 +69,7 @@ public class FeedController {
             @Parameter(description = "Page number (0-based)") @RequestParam(defaultValue = "0") @Min(0) int page,
             @Parameter(description = "Page size") @RequestParam(defaultValue = "20") @Min(1) @Max(100) int size
     ) {
-        log.info("Getting following feed for user {}, page {}, size {}", userId, page, size);
+        log.info("Getting following feed, page {}, size {}", page, size);
         
         com.example.recommendationservice.model.FeedResponse response = 
                 feedRankingService.getFollowingFeed(userId, page, size);
@@ -106,7 +106,7 @@ public class FeedController {
             @Parameter(description = "Limit") @RequestParam(defaultValue = "20") @Min(1) @Max(100) int limit,
             @Parameter(description = "Post IDs to exclude") @RequestParam(required = false) Set<String> excludePostIds
     ) {
-        log.info("Getting collaborative feed for user {}, limit {}", userId, limit);
+        log.info("Getting collaborative feed, limit {}", limit);
         
         List<PostDoc> posts = visibilityPolicy.visibleTo(collaborativeFilteringService.getCollaborativePosts(
                 userId, limit, excludePostIds != null ? excludePostIds : Collections.emptySet()), userId);
@@ -129,7 +129,7 @@ public class FeedController {
             @Parameter(description = "Limit") @RequestParam(defaultValue = "20") @Min(1) @Max(100) int limit,
             @Parameter(description = "Post IDs to exclude") @RequestParam(required = false) Set<String> excludePostIds
     ) {
-        log.info("Getting content-based feed for user {}, limit {}", userId, limit);
+        log.info("Getting content-based feed, limit {}", limit);
         
         List<PostDoc> posts = visibilityPolicy.visibleTo(contentBasedService.getContentBasedPosts(
                 userId, limit, excludePostIds != null ? excludePostIds : Collections.emptySet()), userId);
@@ -152,7 +152,7 @@ public class FeedController {
             @Parameter(description = "Limit") @RequestParam(defaultValue = "20") @Min(1) @Max(100) int limit,
             @Parameter(description = "Post IDs to exclude") @RequestParam(required = false) Set<String> excludePostIds
     ) {
-        log.info("Getting social feed for user {}, limit {}", userId, limit);
+        log.info("Getting social feed, limit {}", limit);
         
         List<PostDoc> posts = visibilityPolicy.visibleTo(socialSignalService.getPostsFromFollowing(
                 userId, limit, excludePostIds != null ? excludePostIds : Collections.emptySet()), userId);
@@ -174,7 +174,7 @@ public class FeedController {
             @RequestHeader("X-User-Id") String userId,
             @RequestBody @Valid PostActionEvent event) {
         event.setUserId(userId);
-        log.info("Recording action {} for user {} on post {}", event.getActionType(), event.getUserId(), event.getPostId());
+        log.info("Recording post action");
         
         if (event.getTimestamp() == null) {
             event.setTimestamp(Instant.now());
@@ -189,7 +189,7 @@ public class FeedController {
     @PostMapping("/invalidate")
     @Operation(summary = "Invalidate feed cache for user")
     public ResponseEntity<Void> invalidateCache(@RequestHeader("X-User-Id") String userId) {
-        log.info("Invalidating cache for user {}", userId);
+        log.info("Invalidating feed cache");
         feedService.invalidateCache(userId);
         return ResponseEntity.noContent().build();
     }

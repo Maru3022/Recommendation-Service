@@ -33,8 +33,7 @@ public class PostActionConsumer {
     )
     public void consume(PostActionEvent event, Acknowledgment acknowledgment) {
             if (isIdempotentDuplicate(event)) {
-                log.debug("Duplicate action skipped: user={} post={} type={}",
-                        event.getUserId(), event.getPostId(), event.getActionType());
+                log.debug("Duplicate post action skipped");
                 acknowledgment.acknowledge();
                 return;
             }

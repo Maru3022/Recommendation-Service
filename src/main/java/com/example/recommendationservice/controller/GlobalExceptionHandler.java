@@ -15,26 +15,27 @@ public class GlobalExceptionHandler {
 
     @ExceptionHandler(org.springframework.data.elasticsearch.NoSuchIndexException.class)
     public ResponseEntity<ErrorResponse> handleElasticsearchException(Exception ex) {
-        log.error("Elasticsearch index not found: {}", ex.getMessage());
+        log.error("Elasticsearch index not found (errorType={})", ex.getClass().getSimpleName());
         return error(HttpStatus.INTERNAL_SERVER_ERROR, "Search service is temporarily unavailable");
     }
 
     @ExceptionHandler(org.springframework.data.redis.RedisConnectionFailureException.class)
     public ResponseEntity<ErrorResponse> handleRedisException(Exception ex) {
-        log.warn("Redis connection failed, personalization may be degraded: {}", ex.getMessage());
+        log.warn("Redis connection failed, personalization may be degraded (errorType={})",
+                ex.getClass().getSimpleName());
         return error(HttpStatus.SERVICE_UNAVAILABLE, "Personalization data source error");
     }
 
     @ExceptionHandler(IllegalArgumentException.class)
     public ResponseEntity<ErrorResponse> handleIllegalArgument(IllegalArgumentException ex) {
-        log.warn("Validation error: {}", ex.getMessage());
-        return error(HttpStatus.BAD_REQUEST, ex.getMessage());
+        log.warn("Invalid request (errorType={})", ex.getClass().getSimpleName());
+        return error(HttpStatus.BAD_REQUEST, "Invalid request");
     }
 
     @ExceptionHandler(IllegalStateException.class)
     public ResponseEntity<ErrorResponse> handleIllegalState(IllegalStateException ex) {
-        log.warn("Illegal state: {}", ex.getMessage());
-        return error(HttpStatus.CONFLICT, ex.getMessage());
+        log.warn("Request conflict (errorType={})", ex.getClass().getSimpleName());
+        return error(HttpStatus.CONFLICT, "Request cannot be completed");
     }
 
     @ExceptionHandler(ConstraintViolationException.class)
@@ -59,7 +60,7 @@ public class GlobalExceptionHandler {
 
     @ExceptionHandler(Exception.class)
     public ResponseEntity<ErrorResponse> handleGeneric(Exception ex) {
-        log.error("Unexpected error: ", ex);
+        log.error("Unexpected error (errorType={})", ex.getClass().getSimpleName());
         return error(HttpStatus.INTERNAL_SERVER_ERROR, "An internal server error occurred");
     }
 
