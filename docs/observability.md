@@ -4,7 +4,8 @@ This repository provides the Prometheus, Grafana, Loki, and Promtail portion of
 the local stack. The FitFlow Compose project supplies PostgreSQL, Redis, Kafka,
 Elasticsearch, Eureka, Gateway, business services, Jaeger, and the OTel
 Collector. The observability Compose file joins the existing
-`fitflow-local_default` network; it does not start or recreate FitFlow services.
+`fitflow-local_default` network by default; `FITFLOW_NETWORK_NAME` can select an
+isolated smoke network. It does not start or recreate FitFlow services.
 
 ## Credentials and local-only bindings
 
@@ -52,11 +53,12 @@ is therefore not published to the host and is reachable only over the local
 Compose network by Grafana and Promtail.
 
 Promtail reads Docker container logs through the local Docker socket. Its
-discovery is restricted to the `fitflow-local` and `recommendation-service`
-Compose projects, it drops Linux capabilities, uses a read-only root
-filesystem, and has `no-new-privileges`. A read-only socket mount does not
-make Docker's API read-only; run this local-only component only where access
-to the Docker daemon is trusted.
+discovery is restricted to the `fitflow-local`, `recommendation-service`, and
+uniquely named `fitflow-smoke-<12 hex>` Compose projects, it drops Linux
+capabilities, uses a read-only root filesystem, and has
+`no-new-privileges`. A read-only socket mount does not make Docker's API
+read-only; run this local-only component only where access to the Docker daemon
+is trusted.
 
 ## Targets, dashboards, and logs
 
@@ -87,14 +89,14 @@ high-cardinality indexing. Recommendation-Service Docker-profile logs include
 {job=~"api-gateway|training-service|trains-service|recommendation-service"}
 ```
 
-The Gateway logging pattern includes trace and span IDs. The local Compose
-configuration points Gateway and Recommendation-Service at OTLP. Training
-currently has a Zipkin exporter dependency while the shared Collector config
-accepts OTLP only and the FitFlow Compose file does not configure a Training
-trace-export endpoint; therefore no Training trace is claimed. These settings
-prepare some log/trace correlation, but only a live request followed by a
-matching Jaeger trace and Loki entry can prove it. Kafka/Temporal event tracing
-is not established by these HTTP-oriented settings.
+The Gateway logging pattern includes trace and span IDs. Gateway and
+Recommendation-Service send OTLP. The isolated FitFlow smoke uses the same
+OTLP/HTTP protocol for Gateway, Training, and Trains; the latter services add
+the Micrometer OpenTelemetry bridge and OTLP exporter in their separate
+follow-up changes. W3C propagation and stable application names are explicit in
+the smoke overlay. These settings are configuration only; no live trace is
+claimed until a request is observed in Jaeger. Kafka/Temporal event tracing is
+not established by these HTTP-oriented settings.
 
 ## Manual checks
 
@@ -111,7 +113,17 @@ Jaeger UI supplied by FitFlow at `http://127.0.0.1:16686`. These configuration
 checks do not replace live verification of target health, log ingestion,
 dashboards, trace propagation, or persistence across restarts.
 
-Observability data uses named volumes `recommendation-service_loki-data`,
-`recommendation-service_prometheus-data`, `recommendation-service_grafana-data`,
-and `recommendation-service_promtail-positions`. This project does not mount
-or alter FitFlow's PostgreSQL or Elasticsearch data volumes.
+Observability data uses named volumes scoped by the Compose project name:
+`<project>_loki-data`, `<project>_prometheus-data`, `<project>_grafana-data`,
+and `<project>_promtail-positions`. This project does not mount or alter
+FitFlow's PostgreSQL or Elasticsearch data volumes. For an isolated smoke run,
+use the same unique `fitflow-smoke-<12 hex>` project name as the FitFlow compose
+overlay and set `FITFLOW_NETWORK_NAME` to `<project>_default`; the four
+observability volumes will then be distinct from both the ordinary local stack
+and prior smoke runs.
+
+For the isolated smoke workflow, pass the same `.env.smoke` and project name
+used by FitFlow, and set `FITFLOW_NETWORK_NAME=<project>_default`. The
+observability compose file's default remains `fitflow-local_default` for the
+ordinary local stack. The `fitflow-smoke-<12 hex>` allowlist entry is narrowly
+scoped to the unique project-name format used by the smoke preflight.
