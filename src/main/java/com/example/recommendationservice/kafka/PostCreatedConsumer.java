@@ -6,6 +6,7 @@ import com.example.recommendationservice.repository.PostSearchRepository;
 import com.example.recommendationservice.service.EmbeddingService;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
+import org.springframework.kafka.support.Acknowledgment;
 import org.springframework.kafka.annotation.KafkaListener;
 import org.springframework.stereotype.Component;
 
@@ -24,10 +25,10 @@ public class PostCreatedConsumer {
             groupId = "${spring.kafka.consumer.group-id}",
             containerFactory = "postCreatedKafkaListenerContainerFactory"
     )
-    public void consume(PostCreatedEvent event) {
-        try {
+    public void consume(PostCreatedEvent event, Acknowledgment acknowledgment) {
             if (postSearchRepository.existsById(event.getPostId())) {
                 log.debug("Post {} already indexed, skipping", event.getPostId());
+                acknowledgment.acknowledge();
                 return;
             }
 
@@ -45,8 +46,6 @@ public class PostCreatedConsumer {
 
             postSearchRepository.save(doc);
             log.debug("Indexed post {} in Elasticsearch", event.getPostId());
-        } catch (Exception e) {
-            log.error("Failed to process post-created event for post {}: {}", event.getPostId(), e.getMessage());
-        }
+            acknowledgment.acknowledge();
     }
 }
