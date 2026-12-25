@@ -75,7 +75,7 @@ services:
   recommendation-service:
     build: .
     ports:
-      - "8026:8026"
+      - "127.0.0.1:8026:8026"
     environment:
       SPRING_PROFILES_ACTIVE: docker
       SPRING_DATASOURCE_URL: jdbc:postgresql://postgres:5432/recommendation_db
