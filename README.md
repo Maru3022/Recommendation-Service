@@ -170,6 +170,21 @@ flowchart LR
 
 Java 21 · Spring Boot 3.4.2 · Spring AI · Spring Data JPA · PostgreSQL · Redis · Elasticsearch · Spring Kafka · Netflix Eureka Client · Resilience4j · Prometheus · Grafana · Loki · Docker · Kubernetes · Kustomize.
 
+## Observability
+
+Локальная конфигурация Prometheus, Grafana и Loki/Promtail описана в
+[`docs/observability.md`](docs/observability.md). Для интеграции с FitFlow
+стек присоединяется к существующей сети `fitflow-local_default`; Jaeger и OTel
+Collector уже определены в Compose репозитории FitFlow.
+
+```bash
+docker compose -f docker-compose.observability.yml --env-file .env up -d loki prometheus promtail grafana
+```
+
+До запуска скопируйте `.env.example` в `.env` и задайте уникальные значения
+`RECOMMENDATION_POSTGRES_PASSWORD` и `GRAFANA_ADMIN_PASSWORD`. Не коммитьте
+`.env`; Grafana не разрешает анонимный доступ и не принимает пароль по умолчанию.
+
 ## ⚡ Локальный запуск
 
 ### Docker Compose — рекомендуемый вариант

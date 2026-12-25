@@ -1,4 +1,6 @@
 HELP.md
+.env
+.env.local
 target/
 rendered/
 *.jar
