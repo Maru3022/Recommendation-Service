@@ -63,6 +63,42 @@ class PostServiceTest {
     }
 
     @Test
+    void createPost_doesNotSendFollowersOnlyContentToExternalEmbeddingProvider() {
+        createRequest.setVisibility("FOLLOWERS_ONLY");
+        when(postSearchRepository.save(any(PostDoc.class))).thenAnswer(invocation -> invocation.getArgument(0));
+
+        PostDoc result = postService.createPost(createRequest);
+
+        assertThat(result.getVisibility()).isEqualTo("FOLLOWERS_ONLY");
+        verify(embeddingService, never()).generateEmbeddingForPost(any(PostDoc.class));
+        verify(postSearchRepository).save(any(PostDoc.class));
+    }
+
+    @Test
+    void createPost_doesNotSendPrivateContentToExternalEmbeddingProvider() {
+        createRequest.setVisibility("PRIVATE");
+        when(postSearchRepository.save(any(PostDoc.class))).thenAnswer(invocation -> invocation.getArgument(0));
+
+        PostDoc result = postService.createPost(createRequest);
+
+        assertThat(result.getVisibility()).isEqualTo("PRIVATE");
+        verify(embeddingService, never()).generateEmbeddingForPost(any(PostDoc.class));
+        verify(postSearchRepository).save(any(PostDoc.class));
+    }
+
+    @Test
+    void savePost_doesNotSendMissingVisibilityContentToExternalEmbeddingProvider() {
+        testPost.setVisibility(null);
+        when(postSearchRepository.save(any(PostDoc.class))).thenAnswer(invocation -> invocation.getArgument(0));
+
+        PostDoc result = postService.savePost(testPost);
+
+        assertThat(result.getVisibility()).isNull();
+        verify(embeddingService, never()).generateEmbeddingForPost(any(PostDoc.class));
+        verify(postSearchRepository).save(testPost);
+    }
+
+    @Test
     void getPost_returnsPost() {
         when(postSearchRepository.findById("post1")).thenReturn(Optional.of(testPost));
 

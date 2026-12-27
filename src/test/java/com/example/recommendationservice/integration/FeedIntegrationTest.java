@@ -67,6 +67,7 @@ class FeedIntegrationTest {
         PostDoc post = new PostDoc();
         post.setId("post-1");
         post.setAuthorId("author-1");
+        post.setVisibility("PUBLIC");
         post.setText("Test fitness post");
         post.setCategory("FITNESS");
         post.setPostType("POST");
@@ -103,6 +104,7 @@ class FeedIntegrationTest {
 
     @Test
     void completeFeedFlow_trackActionAndInvalidateCache() {
+        when(postSearchRepository.findById("post-1")).thenReturn(Optional.of(testPost()));
         when(postActionRepository.save(any(PostAction.class))).thenAnswer(invocation -> invocation.getArgument(0));
         when(postActionRepository.findByUserId("test-user-1")).thenReturn(List.of(
                 PostAction.builder().userId("test-user-1").postId("post-1")
@@ -167,6 +169,7 @@ class FeedIntegrationTest {
 
     @Test
     void completeFeedFlow_postActions() {
+        when(postSearchRepository.findById("post-1")).thenReturn(Optional.of(testPost()));
         when(postActionRepository.save(any(PostAction.class))).thenAnswer(invocation -> invocation.getArgument(0));
         when(postActionRepository.findByUserId("test-user-1")).thenReturn(List.of(
                 PostAction.builder().userId("test-user-1").postId("post-1").actionType(PostAction.ActionType.VIEW).build(),
