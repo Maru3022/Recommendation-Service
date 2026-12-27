@@ -167,4 +167,63 @@ class MediaControllerTest {
         assertEquals(HttpStatus.NO_CONTENT, controller.delete(name, "owner-1", "USER").getStatusCode());
         assertFalse(java.nio.file.Files.exists(storage.resolve(name + ".visibility")));
     }
+
+    @Test
+    void s3StorageKeepsPrivateMediaOwnerScoped() throws Exception {
+        com.example.recommendationservice.storage.ObjectStorageService objectStorage =
+                org.mockito.Mockito.mock(com.example.recommendationservice.storage.ObjectStorageService.class);
+        MediaController controller = new MediaController(storage.toString(), java.util.Optional.of(objectStorage));
+        byte[] png = new byte[]{(byte) 0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 1};
+        MockMultipartFile file = new MockMultipartFile("file", "photo.png", "image/png", png);
+
+        String key = controller.upload(file, "alice", "PRIVATE").getBody().get("url")
+                .substring("/api/v1/media/".length());
+        assertTrue(key.matches("^u-[a-f0-9]{64}-PRIVATE-[0-9a-fA-F-]+\\.png$"));
+
+        org.mockito.Mockito.when(objectStorage.download(key)).thenReturn(java.util.Optional.of(
+                new com.example.recommendationservice.storage.StoredObject(
+                        () -> new java.io.ByteArrayInputStream(png), "image/png", png.length)));
+
+        assertEquals(HttpStatus.UNAUTHORIZED, controller.download(key, null, null).getStatusCode());
+        assertEquals(HttpStatus.FORBIDDEN, controller.download(key, "bob", "USER").getStatusCode());
+        assertEquals(HttpStatus.OK, controller.download(key, "alice", "USER").getStatusCode());
+        assertEquals(HttpStatus.OK, controller.download(key, "admin", "ADMIN").getStatusCode());
+        assertEquals(HttpStatus.NOT_FOUND, controller.delete(key, "bob", "USER").getStatusCode());
+        assertEquals(HttpStatus.NO_CONTENT, controller.delete(key, "alice", "USER").getStatusCode());
+        org.mockito.Mockito.verify(objectStorage).delete(key);
+    }
+
+    @Test
+    void s3PublicMediaCanBeReadAnonymouslyButLegacyKeysAreClosed() throws Exception {
+        com.example.recommendationservice.storage.ObjectStorageService objectStorage =
+                org.mockito.Mockito.mock(com.example.recommendationservice.storage.ObjectStorageService.class);
+        MediaController controller = new MediaController(storage.toString(), java.util.Optional.of(objectStorage));
+        byte[] png = new byte[]{(byte) 0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 1};
+        MockMultipartFile file = new MockMultipartFile("file", "photo.png", "image/png", png);
+
+        String key = controller.upload(file, "alice", "PUBLIC").getBody().get("url")
+                .substring("/api/v1/media/".length());
+        org.mockito.Mockito.when(objectStorage.download(key)).thenReturn(java.util.Optional.of(
+                new com.example.recommendationservice.storage.StoredObject(
+                        () -> new java.io.ByteArrayInputStream(png), "image/png", png.length)));
+
+        assertEquals(HttpStatus.OK, controller.download(key, null, null).getStatusCode());
+        assertEquals(HttpStatus.NOT_FOUND, controller.download("legacy-file.png", null, null).getStatusCode());
+    }
+
+    @Test
+    void localStorageUsesOpaqueServerGeneratedNamesInsteadOfOriginalFilename() throws Exception {
+        MediaController controller = new MediaController(storage.toString());
+        byte[] png = new byte[]{(byte) 0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 1};
+        MockMultipartFile file = new MockMultipartFile(
+                "file", "../../private/important.png", "image/png", png);
+
+        String name = controller.upload(file, "owner-1", "PRIVATE").getBody().get("url")
+                .substring("/api/v1/media/".length());
+
+        assertTrue(name.matches("^[a-f0-9]{32}\\.png$"));
+        assertFalse(name.contains("important"));
+        assertTrue(java.nio.file.Files.exists(storage.resolve(name)));
+    }
+
 }
