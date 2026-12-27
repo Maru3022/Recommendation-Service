@@ -216,9 +216,7 @@ public class MediaController {
 
     private String safeOriginalFilename(String supplied) {
         if (supplied == null || supplied.isBlank()) return "file";
-        String normalized = supplied.replace('\\\\', '/');
-        String leaf = normalized.substring(normalized.lastIndexOf('/') + 1);
-        String safe = leaf.replaceAll("[^a-zA-Z0-9._-]", "_");
+        String safe = supplied.replaceAll("[^a-zA-Z0-9._-]", "_");
         return safe.isBlank() || ".".equals(safe) || "..".equals(safe) ? "file" : safe;
     }
 
