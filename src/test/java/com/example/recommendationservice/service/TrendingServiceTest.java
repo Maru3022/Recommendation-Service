@@ -10,8 +10,9 @@ import org.junit.jupiter.api.extension.ExtendWith;
 import org.mockito.InjectMocks;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
-import org.springframework.data.domain.PageRequest;
 import org.springframework.data.domain.Page;
+import org.springframework.data.domain.PageImpl;
+import org.springframework.data.domain.PageRequest;
 import org.springframework.data.redis.core.RedisTemplate;
 import org.springframework.data.redis.core.ZSetOperations;
 
@@ -87,5 +88,19 @@ class TrendingServiceTest {
         List<PostDoc> result = trendingService.getTrendingPosts(10);
 
         assertThat(result).isEmpty();
+    }
+
+    @Test
+    void getTrendingPosts_fallsBackToRecentPostsWhenRedisIsUnavailable() {
+        when(redisTemplate.opsForZSet()).thenReturn(zSetOperations);
+        when(zSetOperations.reverseRange("trending:posts", 0, 9))
+                .thenThrow(new IllegalStateException("Redis unavailable"));
+        when(postSearchRepository.findAll(any(PageRequest.class)))
+                .thenReturn(new PageImpl<>(List.of(testPost)));
+
+        List<PostDoc> result = trendingService.getTrendingPosts(10);
+
+        assertThat(result).containsExactly(testPost);
+        verify(postActionRepository, never()).findTrendingPostIds(any(), any());
     }
 }

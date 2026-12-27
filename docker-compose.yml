@@ -85,6 +85,7 @@ services:
       SPRING_DATA_REDIS_HOST: redis
       SPRING_KAFKA_BOOTSTRAP_SERVERS: kafka:9092
       OPENAI_API_KEY: ${OPENAI_API_KEY:-}
+      FITFLOW_AI_EXTERNAL_PROCESSING_ENABLED: ${FITFLOW_AI_EXTERNAL_PROCESSING_ENABLED:-false}
     depends_on:
       postgres:
         condition: service_healthy

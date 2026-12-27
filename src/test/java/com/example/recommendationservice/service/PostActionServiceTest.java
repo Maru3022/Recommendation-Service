@@ -13,6 +13,7 @@ import org.mockito.junit.jupiter.MockitoExtension;
 import org.springframework.data.redis.core.HashOperations;
 import org.springframework.data.redis.core.RedisTemplate;
 import org.springframework.data.redis.core.ValueOperations;
+import org.springframework.web.server.ResponseStatusException;
 
 import java.time.Instant;
 import java.util.List;
@@ -27,6 +28,7 @@ class PostActionServiceTest {
 
     @Mock private PostActionRepository postActionRepository;
     @Mock private PostSearchRepository postSearchRepository;
+    @Mock private PostVisibilityPolicy visibilityPolicy;
     @Mock private RedisTemplate<String, Object> redisTemplate;
     @Mock private HashOperations<String, Object, Object> hashOperations;
     @Mock private ValueOperations<String, Object> valueOperations;
@@ -49,6 +51,11 @@ class PostActionServiceTest {
 
     @Test
     void trackAction_savesAction() {
+        PostDoc post = new PostDoc();
+        post.setId("post1");
+        post.setVisibility("PUBLIC");
+        when(postSearchRepository.findById("post1")).thenReturn(Optional.of(post));
+        when(visibilityPolicy.canView(post, "user1")).thenReturn(true);
         when(postActionRepository.save(any(PostAction.class))).thenReturn(postAction);
 
         PostAction result = postActionService.trackAction("user1", "post1", "LIKE");
@@ -70,12 +77,29 @@ class PostActionServiceTest {
         post.setEmbedding(new float[1536]);
 
         when(postSearchRepository.findById("post1")).thenReturn(Optional.of(post));
+        when(visibilityPolicy.canView(post, "user1")).thenReturn(true);
         when(postActionRepository.save(any(PostAction.class))).thenAnswer(invocation -> invocation.getArgument(0));
 
         postActionService.trackAction("user1", "post1", "LIKE");
 
         verify(hashOperations).increment("user:user1:category_preferences", "FITNESS", 3L);
         verify(valueOperations).set(eq("user:user1:interest_embedding"), any(float[].class));
+    }
+
+    @Test
+    void trackAction_doesNotRecordActionOnPostUserCannotView() {
+        PostDoc privatePost = new PostDoc();
+        privatePost.setId("post1");
+        privatePost.setAuthorId("another-user");
+        privatePost.setVisibility("PRIVATE");
+        when(postSearchRepository.findById("post1")).thenReturn(Optional.of(privatePost));
+        when(visibilityPolicy.canView(privatePost, "user1")).thenReturn(false);
+
+        org.junit.jupiter.api.Assertions.assertThrows(
+                ResponseStatusException.class,
+                () -> postActionService.trackAction("user1", "post1", "LIKE"));
+
+        verify(postActionRepository, never()).save(any(PostAction.class));
     }
 
     @Test
