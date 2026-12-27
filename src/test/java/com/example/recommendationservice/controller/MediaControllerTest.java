@@ -243,6 +243,7 @@ class MediaControllerTest {
         ObjectStorageService objectStorage = mock(ObjectStorageService.class);
         MediaUploadReceiptRepository receipts = mock(MediaUploadReceiptRepository.class);
         AtomicReference<MediaUploadReceipt> saved = new AtomicReference<>();
+        AtomicReference<StoredObject> storedObject = new AtomicReference<>();
         when(receipts.findByOwnerHashAndIdempotencyKey(anyString(), anyString()))
                 .thenAnswer(invocation -> Optional.ofNullable(saved.get()));
         when(receipts.saveAndFlush(any(MediaUploadReceipt.class))).thenAnswer(invocation -> {
@@ -250,9 +251,14 @@ class MediaControllerTest {
             saved.set(receipt);
             return receipt;
         });
-        when(objectStorage.download(anyString())).thenReturn(Optional.empty());
-        MediaController controller = new MediaController(storage.toString(), Optional.of(objectStorage), Optional.of(receipts));
         byte[] png = new byte[]{(byte) 0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a};
+        when(objectStorage.download(anyString())).thenAnswer(invocation ->
+                Optional.ofNullable(storedObject.get()));
+        doAnswer(invocation -> {
+            storedObject.set(new StoredObject(() -> new ByteArrayInputStream(png), "image/png", png.length));
+            return null;
+        }).when(objectStorage).upload(anyString(), any(), anyLong(), anyString());
+        MediaController controller = new MediaController(storage.toString(), Optional.of(objectStorage), Optional.of(receipts));
         MockMultipartFile file = new MockMultipartFile("file", "photo.png", "image/png", png);
 
         String first = controller.upload(file, "alice", "PRIVATE", "upload-1").getBody().get("url");
