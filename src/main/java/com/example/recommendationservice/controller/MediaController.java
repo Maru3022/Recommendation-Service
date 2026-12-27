@@ -35,7 +35,6 @@ public class MediaController {
     private static final Pattern S3_MEDIA_KEY = Pattern.compile(
             "^u-[a-f0-9]{64}-(PUBLIC|PRIVATE)-[0-9a-fA-F-]+\\.(?:jpg|jpeg|png|webp|mp4|webm|pdf|txt|docx|xlsx|bin)$");
 
-    private final Path storage;
     private static final Pattern IDEMPOTENCY_KEY_PATTERN = Pattern.compile("^[A-Za-z0-9._~-]{1,128}$");
 
     private final Path storage;
@@ -114,18 +113,22 @@ public class MediaController {
             MediaUploadReceipt existing = findReceipt(owner, idempotencyKey);
             if (existing != null) {
                 assertSamePayload(existing, payloadHash, normalizedVisibility);
-                return createdResponse(existing.getObjectKey(), original,
-                        existing.getContentType(), existing.getVisibility());
+                if (storedObjectExists(existing.getObjectKey())) {
+                    return createdResponse(existing.getObjectKey(), original,
+                            existing.getContentType(), existing.getVisibility());
+                }
+                deleteReceiptsForObjectKey(existing.getObjectKey());
             }
         }
 
         String extension = extensionFor(verifiedContentType);
-        String safeName = objectStorage.isPresent()
+        String safeName = idempotencyKey != null
                 ? buildObjectKey(owner, normalizedVisibility, idempotencyKey, payloadHash, extension)
-                : localObjectName(verifiedContentType);
+                : objectStorage.isPresent()
+                    ? buildObjectKey(owner, normalizedVisibility, null, payloadHash, extension)
+                    : localObjectName(verifiedContentType);
 
-        if (idempotencyKey != null && objectStorage.isPresent()
-                && objectStorage.get().download(safeName).isPresent()) {
+        if (idempotencyKey != null && storedObjectExists(safeName)) {
             return persistUploadReceiptAndRespond(owner, idempotencyKey, payloadHash, safeName,
                     normalizedVisibility, verifiedContentType, original);
         }
@@ -232,6 +235,7 @@ public class MediaController {
                 return ResponseEntity.notFound().build();
             }
             objectStorage.get().delete(safeName);
+            deleteReceiptsForObjectKey(safeName);
             return ResponseEntity.noContent().build();
         }
         if (safeName.endsWith(".owner") || safeName.endsWith(".visibility")) return ResponseEntity.notFound().build();
@@ -254,6 +258,7 @@ public class MediaController {
         Files.deleteIfExists(file);
         Files.deleteIfExists(ownerPath);
         Files.deleteIfExists(visibilityMetadataPath(file));
+        deleteReceiptsForObjectKey(file.getFileName().toString());
         return ResponseEntity.noContent().build();
     }
 
@@ -283,6 +288,23 @@ public class MediaController {
             default -> throw new IllegalStateException("Unsupported validated media type");
         };
         return UUID.randomUUID().toString().replace("-", "") + extension;
+    }
+
+    private boolean storedObjectExists(String objectKey) throws IOException {
+        if (objectStorage.isPresent()) {
+            return objectStorage.get().download(objectKey).isPresent();
+        }
+        Path candidate = storage.resolve(objectKey).normalize();
+        return candidate.startsWith(storage) && Files.isRegularFile(candidate);
+    }
+
+    private void deleteReceiptsForObjectKey(String objectKey) {
+        if (receiptRepository.isPresent()) {
+            receiptRepository.get().deleteByObjectKey(objectKey);
+        } else {
+            receiptFallback.entrySet().removeIf(entry ->
+                    objectKey.equals(entry.getValue().getObjectKey()));
+        }
     }
 
     private void validateIdempotencyKey(String idempotencyKey) {

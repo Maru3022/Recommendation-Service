@@ -319,4 +319,56 @@ class MediaControllerTest {
         verify(objectStorage, times(2)).download(anyString());
     }
 
+
+    @Test
+    void localIdempotentUploadReusesObjectAndReceiptAcrossRetries() throws Exception {
+        MediaUploadReceiptRepository receipts = mock(MediaUploadReceiptRepository.class);
+        java.util.concurrent.atomic.AtomicReference<MediaUploadReceipt> saved =
+                new java.util.concurrent.atomic.AtomicReference<>();
+        when(receipts.findByOwnerHashAndIdempotencyKey(anyString(), anyString()))
+                .thenAnswer(invocation -> java.util.Optional.ofNullable(saved.get()));
+        when(receipts.saveAndFlush(any(MediaUploadReceipt.class))).thenAnswer(invocation -> {
+            MediaUploadReceipt receipt = invocation.getArgument(0);
+            saved.set(receipt);
+            return receipt;
+        });
+        MediaController controller = new MediaController(
+                storage.toString(), java.util.Optional.empty(), java.util.Optional.of(receipts));
+        byte[] png = new byte[]{(byte) 0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a};
+        MockMultipartFile file = new MockMultipartFile("file", "photo.png", "image/png", png);
+
+        String first = controller.upload(file, "alice", "PRIVATE", "local-retry-1").getBody().get("url");
+        String retry = controller.upload(file, "alice", "PRIVATE", "local-retry-1").getBody().get("url");
+
+        assertEquals(first, retry);
+        String key = first.substring("/api/v1/media/".length());
+        assertTrue(java.nio.file.Files.isRegularFile(storage.resolve(key)));
+        verify(receipts, times(1)).saveAndFlush(any(MediaUploadReceipt.class));
+    }
+
+    @Test
+    void deletingMediaAlsoDeletesItsIdempotencyReceipt() throws Exception {
+        ObjectStorageService objectStorage = mock(ObjectStorageService.class);
+        MediaUploadReceiptRepository receipts = mock(MediaUploadReceiptRepository.class);
+        java.util.concurrent.atomic.AtomicReference<MediaUploadReceipt> saved =
+                new java.util.concurrent.atomic.AtomicReference<>();
+        when(receipts.findByOwnerHashAndIdempotencyKey(anyString(), anyString()))
+                .thenAnswer(invocation -> java.util.Optional.ofNullable(saved.get()));
+        when(receipts.saveAndFlush(any(MediaUploadReceipt.class))).thenAnswer(invocation -> {
+            MediaUploadReceipt receipt = invocation.getArgument(0);
+            saved.set(receipt);
+            return receipt;
+        });
+        MediaController controller = new MediaController(
+                storage.toString(), java.util.Optional.of(objectStorage), java.util.Optional.of(receipts));
+        byte[] png = new byte[]{(byte) 0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a};
+        MockMultipartFile file = new MockMultipartFile("file", "photo.png", "image/png", png);
+        String key = controller.upload(file, "alice", "PRIVATE", "s3-delete-receipt")
+                .getBody().get("url").substring("/api/v1/media/".length());
+
+        assertEquals(HttpStatus.NO_CONTENT,
+                controller.delete(key, "alice", "USER").getStatusCode());
+        verify(receipts).deleteByObjectKey(key);
+    }
+
 }
