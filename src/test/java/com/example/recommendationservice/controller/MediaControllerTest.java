@@ -2,6 +2,18 @@ package com.example.recommendationservice.controller;
 
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
+import com.example.recommendationservice.model.MediaUploadReceipt;
+import com.example.recommendationservice.repository.MediaUploadReceiptRepository;
+import com.example.recommendationservice.storage.ObjectStorageService;
+import com.example.recommendationservice.storage.StoredObject;
+import org.springframework.dao.DataAccessResourceFailureException;
+import java.io.ByteArrayInputStream;
+import java.util.Optional;
+import java.util.concurrent.atomic.AtomicInteger;
+import java.util.concurrent.atomic.AtomicReference;
+import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.anyString;
+import static org.mockito.Mockito.*;
 import org.springframework.mock.web.MockMultipartFile;
 
 import java.nio.file.Path;
@@ -224,6 +236,87 @@ class MediaControllerTest {
         assertTrue(name.matches("^[a-f0-9]{32}\\.png$"));
         assertFalse(name.contains("important"));
         assertTrue(java.nio.file.Files.exists(storage.resolve(name)));
+    }
+
+    @Test
+    void repeatedS3UploadWithSameIdempotencyKeyUsesTheSameObjectKey() throws Exception {
+        ObjectStorageService objectStorage = mock(ObjectStorageService.class);
+        MediaUploadReceiptRepository receipts = mock(MediaUploadReceiptRepository.class);
+        AtomicReference<MediaUploadReceipt> saved = new AtomicReference<>();
+        when(receipts.findByOwnerHashAndIdempotencyKey(anyString(), anyString()))
+                .thenAnswer(invocation -> Optional.ofNullable(saved.get()));
+        when(receipts.saveAndFlush(any(MediaUploadReceipt.class))).thenAnswer(invocation -> {
+            MediaUploadReceipt receipt = invocation.getArgument(0);
+            saved.set(receipt);
+            return receipt;
+        });
+        when(objectStorage.download(anyString())).thenReturn(Optional.empty());
+        MediaController controller = new MediaController(storage.toString(), Optional.of(objectStorage), Optional.of(receipts));
+        byte[] png = new byte[]{(byte) 0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a};
+        MockMultipartFile file = new MockMultipartFile("file", "photo.png", "image/png", png);
+
+        String first = controller.upload(file, "alice", "PRIVATE", "upload-1").getBody().get("url");
+        String retry = controller.upload(file, "alice", "PRIVATE", "upload-1").getBody().get("url");
+
+        assertEquals(first, retry);
+        verify(objectStorage, times(1)).upload(anyString(), any(), anyLong(), anyString());
+    }
+
+    @Test
+    void sameIdempotencyKeyWithDifferentPayloadIsRejected() throws Exception {
+        ObjectStorageService objectStorage = mock(ObjectStorageService.class);
+        MediaUploadReceiptRepository receipts = mock(MediaUploadReceiptRepository.class);
+        AtomicReference<MediaUploadReceipt> saved = new AtomicReference<>();
+        when(receipts.findByOwnerHashAndIdempotencyKey(anyString(), anyString()))
+                .thenAnswer(invocation -> Optional.ofNullable(saved.get()));
+        when(receipts.saveAndFlush(any(MediaUploadReceipt.class))).thenAnswer(invocation -> {
+            MediaUploadReceipt receipt = invocation.getArgument(0);
+            saved.set(receipt);
+            return receipt;
+        });
+        when(objectStorage.download(anyString())).thenReturn(Optional.empty());
+        MediaController controller = new MediaController(storage.toString(), Optional.of(objectStorage), Optional.of(receipts));
+        byte[] png = new byte[]{(byte) 0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a};
+        MockMultipartFile first = new MockMultipartFile("file", "photo.png", "image/png", png);
+        MockMultipartFile different = new MockMultipartFile("file", "other.png", "image/png",
+                new byte[]{(byte) 0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 1});
+
+        controller.upload(first, "alice", "PRIVATE", "upload-1");
+
+        assertThrows(IllegalStateException.class, () -> controller.upload(different, "alice", "PRIVATE", "upload-1"));
+        verify(objectStorage, times(1)).upload(anyString(), any(), anyLong(), anyString());
+    }
+
+    @Test
+    void retryAfterReceiptPersistenceFailureFindsExistingS3Object() throws Exception {
+        ObjectStorageService objectStorage = mock(ObjectStorageService.class);
+        MediaUploadReceiptRepository receipts = mock(MediaUploadReceiptRepository.class);
+        AtomicInteger saveAttempts = new AtomicInteger();
+        AtomicReference<MediaUploadReceipt> saved = new AtomicReference<>();
+        when(receipts.findByOwnerHashAndIdempotencyKey(anyString(), anyString()))
+                .thenAnswer(invocation -> Optional.ofNullable(saved.get()));
+        when(objectStorage.download(anyString())).thenReturn(Optional.empty(),
+                Optional.of(new StoredObject(() -> new ByteArrayInputStream(
+                        new byte[]{(byte) 0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a}), "image/png", 8)));
+        when(receipts.saveAndFlush(any(MediaUploadReceipt.class))).thenAnswer(invocation -> {
+            if (saveAttempts.getAndIncrement() == 0) {
+                throw new DataAccessResourceFailureException("temporary receipt store failure");
+            }
+            MediaUploadReceipt receipt = invocation.getArgument(0);
+            saved.set(receipt);
+            return receipt;
+        });
+        MediaController controller = new MediaController(storage.toString(), Optional.of(objectStorage), Optional.of(receipts));
+        byte[] png = new byte[]{(byte) 0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a};
+        MockMultipartFile file = new MockMultipartFile("file", "photo.png", "image/png", png);
+
+        assertThrows(DataAccessResourceFailureException.class,
+                () -> controller.upload(file, "alice", "PRIVATE", "retry-after-db-failure"));
+        String retry = controller.upload(file, "alice", "PRIVATE", "retry-after-db-failure").getBody().get("url");
+
+        assertTrue(retry.startsWith("/api/v1/media/"));
+        verify(objectStorage, times(1)).upload(anyString(), any(), anyLong(), anyString());
+        verify(objectStorage, times(2)).download(anyString());
     }
 
 }

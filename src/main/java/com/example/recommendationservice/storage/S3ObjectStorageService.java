@@ -10,6 +10,7 @@ import software.amazon.awssdk.services.s3.model.DeleteObjectRequest;
 import software.amazon.awssdk.services.s3.model.GetObjectRequest;
 import software.amazon.awssdk.services.s3.model.HeadObjectRequest;
 import software.amazon.awssdk.services.s3.model.PutObjectRequest;
+import software.amazon.awssdk.services.s3.model.ListObjectsV2Request;
 import software.amazon.awssdk.services.s3.model.S3Exception;
 
 import java.io.InputStream;
@@ -62,6 +63,24 @@ public class S3ObjectStorageService implements ObjectStorageService {
             s3Client.deleteObject(DeleteObjectRequest.builder().bucket(bucket).key(objectKey).build());
         } catch (SdkException e) {
             throw new IllegalStateException("Object storage delete failed", e);
+        }
+    }
+
+    @Override
+    public StoredObjectPage listObjects(String prefix, String continuationToken) {
+        try {
+            ListObjectsV2Request.Builder request = ListObjectsV2Request.builder()
+                    .bucket(bucket)
+                    .prefix(prefix);
+            if (continuationToken != null && !continuationToken.isBlank()) request.continuationToken(continuationToken);
+            var response = s3Client.listObjectsV2(request.build());
+            return new StoredObjectPage(
+                    response.contents().stream()
+                            .map(object -> new StoredObjectMetadata(object.key(), object.lastModified()))
+                            .toList(),
+                    Boolean.TRUE.equals(response.isTruncated()) ? response.nextContinuationToken() : null);
+        } catch (SdkException e) {
+            throw new IllegalStateException("Object storage listing failed", e);
         }
     }
 }
