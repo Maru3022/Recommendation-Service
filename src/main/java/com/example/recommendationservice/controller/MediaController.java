@@ -3,25 +3,46 @@ package com.example.recommendationservice.controller;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.core.io.Resource;
 import org.springframework.core.io.UrlResource;
+import org.springframework.core.io.InputStreamResource;
 import org.springframework.http.*;
 import org.springframework.web.bind.annotation.*;
 import org.springframework.web.multipart.MultipartFile;
 
 import java.io.IOException;
+import java.io.ByteArrayInputStream;
 import java.nio.file.*;
 import java.util.Map;
 import java.util.UUID;
 import java.util.Locale;
+import java.util.Optional;
+import java.security.MessageDigest;
+import java.security.NoSuchAlgorithmException;
+import java.util.HexFormat;
+import java.util.regex.Pattern;
+import com.example.recommendationservice.storage.ObjectStorageService;
+import com.example.recommendationservice.storage.StoredObject;
+import org.springframework.beans.factory.annotation.Autowired;
 import java.nio.charset.StandardCharsets;
 
 @RestController
 @RequestMapping("/api/v1/media")
 public class MediaController {
+    private static final Pattern S3_MEDIA_KEY = Pattern.compile(
+            "^u-[a-f0-9]{64}-(PUBLIC|PRIVATE)-[0-9a-fA-F-]+\\.(?:jpg|jpeg|png|webp|mp4|webm|pdf|txt|docx|xlsx)$");
+
     private final Path storage;
+    private final Optional<ObjectStorageService> objectStorage;
 
     public MediaController(@Value("${fitflow.media.storage:/data/uploads}") String storage) throws IOException {
+        this(storage, Optional.empty());
+    }
+
+    @Autowired
+    public MediaController(@Value("${fitflow.media.storage:/data/uploads}") String storage,
+                           Optional<ObjectStorageService> objectStorage) throws IOException {
         this.storage = Paths.get(storage).toAbsolutePath().normalize();
-        Files.createDirectories(this.storage);
+        this.objectStorage = objectStorage;
+        if (objectStorage.isEmpty()) Files.createDirectories(this.storage);
     }
 
     @PostMapping(consumes = MediaType.MULTIPART_FORM_DATA_VALUE)
@@ -38,29 +59,36 @@ public class MediaController {
         if (file.isEmpty() || file.getSize() > 25L * 1024 * 1024) {
             throw new IllegalArgumentException("File must be non-empty and no larger than 25 MB");
         }
-        String original = file.getOriginalFilename() == null ? "file" : Paths.get(file.getOriginalFilename()).getFileName().toString();
+        String original = safeOriginalFilename(file.getOriginalFilename());
         byte[] content = file.getBytes();
         String verifiedContentType = detectAllowedContentType(original, content);
-        String safeName = UUID.randomUUID() + "-" + original.replaceAll("[^a-zA-Z0-9._-]", "_");
-        Path filePath = storage.resolve(safeName);
-        Path ownerPath = ownerMetadataPath(filePath);
-        Path visibilityPath = visibilityMetadataPath(filePath);
-        Files.write(filePath, content, StandardOpenOption.CREATE_NEW);
-        try {
-            Files.write(ownerPath, ownerId.getBytes(StandardCharsets.UTF_8), StandardOpenOption.CREATE_NEW);
-            Files.write(visibilityPath, visibility.toUpperCase(Locale.ROOT).getBytes(StandardCharsets.UTF_8),
-                    StandardOpenOption.CREATE_NEW);
-        } catch (IOException ex) {
-            Files.deleteIfExists(filePath);
-            Files.deleteIfExists(ownerPath);
-            Files.deleteIfExists(visibilityPath);
-            throw ex;
+        String normalizedVisibility = visibility.toUpperCase(Locale.ROOT);
+        String safeName;
+        if (objectStorage.isPresent()) {
+            safeName = ownerPrefix(ownerId) + normalizedVisibility + "-"
+                    + UUID.randomUUID() + extensionFor(verifiedContentType, original);
+            objectStorage.get().upload(safeName, new ByteArrayInputStream(content), content.length, verifiedContentType);
+        } else {
+            safeName = UUID.randomUUID() + "-" + original;
+            Path filePath = storage.resolve(safeName);
+            Path ownerPath = ownerMetadataPath(filePath);
+            Path visibilityPath = visibilityMetadataPath(filePath);
+            Files.write(filePath, content, StandardOpenOption.CREATE_NEW);
+            try {
+                Files.write(ownerPath, ownerId.getBytes(StandardCharsets.UTF_8), StandardOpenOption.CREATE_NEW);
+                Files.write(visibilityPath, normalizedVisibility.getBytes(StandardCharsets.UTF_8), StandardOpenOption.CREATE_NEW);
+            } catch (IOException ex) {
+                Files.deleteIfExists(filePath);
+                Files.deleteIfExists(ownerPath);
+                Files.deleteIfExists(visibilityPath);
+                throw ex;
+            }
         }
         return ResponseEntity.status(HttpStatus.CREATED).body(Map.of(
                 "url", "/api/v1/media/" + safeName,
                 "name", original,
                 "contentType", verifiedContentType,
-                "visibility", visibility.toUpperCase(Locale.ROOT)));
+                "visibility", normalizedVisibility));
     }
 
     @GetMapping("/{name:.+}")
@@ -68,9 +96,36 @@ public class MediaController {
             @PathVariable String name,
             @RequestHeader(value = "X-User-Id", required = false) String requestingUserId,
             @RequestHeader(value = "X-User-Role", required = false) String role) throws IOException {
-        if (name.endsWith(".owner")) return ResponseEntity.notFound().build();
-        if (name.endsWith(".visibility")) return ResponseEntity.notFound().build();
-        Path file = storage.resolve(Paths.get(name).getFileName().toString()).normalize();
+        String safeName = Paths.get(name).getFileName().toString();
+        if (objectStorage.isPresent()) {
+            java.util.regex.Matcher keyMatch = S3_MEDIA_KEY.matcher(safeName);
+            if (!keyMatch.matches()) return ResponseEntity.notFound().build();
+            String visibility = keyMatch.group(1);
+            if ("PRIVATE".equals(visibility)) {
+                if (requestingUserId == null || requestingUserId.isBlank()) {
+                    return ResponseEntity.status(HttpStatus.UNAUTHORIZED).build();
+                }
+                if (!"ADMIN".equalsIgnoreCase(role) && !safeName.startsWith(ownerPrefix(requestingUserId))) {
+                    return ResponseEntity.status(HttpStatus.FORBIDDEN).build();
+                }
+            }
+            Optional<StoredObject> stored = objectStorage.get().download(safeName);
+            if (stored.isEmpty()) return ResponseEntity.notFound().build();
+            StoredObject object = stored.get();
+            String type = object.contentType() == null || object.contentType().isBlank()
+                    ? MediaType.APPLICATION_OCTET_STREAM_VALUE : object.contentType();
+            Resource resource = new InputStreamResource(object.content().getInputStream());
+            return ResponseEntity.ok()
+                    .contentType(MediaType.parseMediaType(type))
+                    .contentLength(object.contentLength())
+                    .header(HttpHeaders.CONTENT_DISPOSITION,
+                            ContentDisposition.attachment().filename(safeName, StandardCharsets.UTF_8).build().toString())
+                    .header("X-Content-Type-Options", "nosniff")
+                    .header("Content-Security-Policy", "default-src 'none'; sandbox")
+                    .body(resource);
+        }
+        if (safeName.endsWith(".owner") || safeName.endsWith(".visibility")) return ResponseEntity.notFound().build();
+        Path file = storage.resolve(safeName).normalize();
         if (!file.startsWith(storage) || !Files.exists(file)) return ResponseEntity.notFound().build();
 
         Path ownerPath = ownerMetadataPath(file);
@@ -103,10 +158,18 @@ public class MediaController {
             @PathVariable String name,
             @RequestHeader("X-User-Id") String requestingUserId,
             @RequestHeader(value = "X-User-Role", required = false) String role) throws IOException {
-        if (name.endsWith(".owner") || name.endsWith(".visibility")) {
-            return ResponseEntity.notFound().build();
+        String safeName = Paths.get(name).getFileName().toString();
+        if (objectStorage.isPresent()) {
+            if (!S3_MEDIA_KEY.matcher(safeName).matches()) return ResponseEntity.notFound().build();
+            if (requestingUserId == null || requestingUserId.isBlank()
+                    || (!"ADMIN".equalsIgnoreCase(role) && !safeName.startsWith(ownerPrefix(requestingUserId)))) {
+                return ResponseEntity.notFound().build();
+            }
+            objectStorage.get().delete(safeName);
+            return ResponseEntity.noContent().build();
         }
-        Path file = storage.resolve(Paths.get(name).getFileName().toString()).normalize();
+        if (safeName.endsWith(".owner") || safeName.endsWith(".visibility")) return ResponseEntity.notFound().build();
+        Path file = storage.resolve(safeName).normalize();
         if (!file.startsWith(storage) || !Files.exists(file)) return ResponseEntity.notFound().build();
 
         Path ownerPath = ownerMetadataPath(file);
@@ -139,6 +202,39 @@ public class MediaController {
     private boolean ownerIdMatches(Path ownerPath, String requestingUserId) throws IOException {
         if (!Files.exists(ownerPath)) return false;
         return Files.readString(ownerPath, StandardCharsets.UTF_8).trim().equals(requestingUserId);
+    }
+
+    private String ownerPrefix(String userId) {
+        if (userId == null || userId.isBlank()) throw new IllegalArgumentException("Authenticated user is required");
+        try {
+            byte[] hash = MessageDigest.getInstance("SHA-256").digest(userId.getBytes(StandardCharsets.UTF_8));
+            return "u-" + HexFormat.of().formatHex(hash) + "-";
+        } catch (NoSuchAlgorithmException e) {
+            throw new IllegalStateException("SHA-256 is unavailable", e);
+        }
+    }
+
+    private String safeOriginalFilename(String supplied) {
+        if (supplied == null || supplied.isBlank()) return "file";
+        String normalized = supplied.replace('\\\\', '/');
+        String leaf = normalized.substring(normalized.lastIndexOf('/') + 1);
+        String safe = leaf.replaceAll("[^a-zA-Z0-9._-]", "_");
+        return safe.isBlank() || ".".equals(safe) || "..".equals(safe) ? "file" : safe;
+    }
+
+    private String extensionFor(String contentType, String originalName) {
+        String name = originalName.toLowerCase(Locale.ROOT);
+        return switch (contentType) {
+            case MediaType.IMAGE_JPEG_VALUE -> name.endsWith(".jpeg") ? ".jpeg" : ".jpg";
+            case MediaType.IMAGE_PNG_VALUE -> ".png";
+            case "image/webp" -> ".webp";
+            case "video/mp4" -> ".mp4";
+            case "video/webm" -> ".webm";
+            case MediaType.APPLICATION_PDF_VALUE -> ".pdf";
+            case MediaType.TEXT_PLAIN_VALUE -> ".txt";
+            case MediaType.APPLICATION_OCTET_STREAM_VALUE -> name.endsWith(".xlsx") ? ".xlsx" : ".docx";
+            default -> throw new IllegalStateException("Unsupported validated media type");
+        };
     }
 
     private String detectAllowedContentType(String originalName, byte[] content) {
