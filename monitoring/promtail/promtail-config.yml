@@ -19,13 +19,20 @@ scrape_configs:
       - source_labels: ["__meta_docker_container_label_com_docker_compose_project"]
         regex: "^(fitflow-local|recommendation-service|fitflow-smoke-[0-9a-f]{12})$"
         action: keep
-      # Compose service name becomes Loki "job" label (e.g. recommendation-service)
+      # Always retain a non-empty label, even for containers without Compose service metadata.
+      # Loki rejects streams with an empty label set.
+      - target_label: job
+        replacement: docker-containers
+      # Compose service name becomes Loki "job" label (e.g. recommendation-service).
+      # Use a non-empty regex so missing Docker metadata cannot erase the fallback label.
       - source_labels: ["__meta_docker_container_label_com_docker_compose_service"]
+        regex: "(.+)"
         target_label: job
       - source_labels: ["__meta_docker_container_name"]
-        regex: "/(.*)"
+        regex: "/(.+)"
         target_label: container
       - source_labels: ["__meta_docker_container_log_stream"]
+        regex: "(.+)"
         target_label: stream
       # Drop promtail's own logs to reduce noise
       - source_labels: ["__meta_docker_container_label_com_docker_compose_service"]
