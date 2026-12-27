@@ -211,4 +211,19 @@ class MediaControllerTest {
         assertEquals(HttpStatus.NOT_FOUND, controller.download("legacy-file.png", null, null).getStatusCode());
     }
 
+    @Test
+    void localStorageUsesOpaqueServerGeneratedNamesInsteadOfOriginalFilename() throws Exception {
+        MediaController controller = new MediaController(storage.toString());
+        byte[] png = new byte[]{(byte) 0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 1};
+        MockMultipartFile file = new MockMultipartFile(
+                "file", "../../private/important.png", "image/png", png);
+
+        String name = controller.upload(file, "owner-1", "PRIVATE").getBody().get("url")
+                .substring("/api/v1/media/".length());
+
+        assertTrue(name.matches("^[a-f0-9]{32}\\.png$"));
+        assertFalse(name.contains("important"));
+        assertTrue(java.nio.file.Files.exists(storage.resolve(name)));
+    }
+
 }

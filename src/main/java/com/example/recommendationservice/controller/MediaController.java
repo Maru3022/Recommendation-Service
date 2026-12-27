@@ -69,7 +69,7 @@ public class MediaController {
                     + UUID.randomUUID() + extensionFor(verifiedContentType, original);
             objectStorage.get().upload(safeName, new ByteArrayInputStream(content), content.length, verifiedContentType);
         } else {
-            safeName = UUID.randomUUID() + "-" + original;
+            safeName = localObjectName(verifiedContentType);
             Path filePath = storage.resolve(safeName);
             Path ownerPath = ownerMetadataPath(filePath);
             Path visibilityPath = visibilityMetadataPath(filePath);
@@ -202,6 +202,21 @@ public class MediaController {
     private boolean ownerIdMatches(Path ownerPath, String requestingUserId) throws IOException {
         if (!Files.exists(ownerPath)) return false;
         return Files.readString(ownerPath, StandardCharsets.UTF_8).trim().equals(requestingUserId);
+    }
+
+    private String localObjectName(String contentType) {
+        String extension = switch (contentType) {
+            case MediaType.IMAGE_JPEG_VALUE -> ".jpg";
+            case MediaType.IMAGE_PNG_VALUE -> ".png";
+            case "image/webp" -> ".webp";
+            case "video/mp4" -> ".mp4";
+            case "video/webm" -> ".webm";
+            case MediaType.APPLICATION_PDF_VALUE -> ".pdf";
+            case MediaType.TEXT_PLAIN_VALUE -> ".txt";
+            case MediaType.APPLICATION_OCTET_STREAM_VALUE -> ".bin";
+            default -> throw new IllegalStateException("Unsupported validated media type");
+        };
+        return UUID.randomUUID().toString().replace("-", "") + extension;
     }
 
     private String ownerPrefix(String userId) {
