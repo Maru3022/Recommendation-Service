@@ -39,6 +39,16 @@ jobs:
           build-mode: autobuild
       - name: Perform CodeQL Analysis
         uses: github/codeql-action/analyze@915412ff23e8b7659517e607487dbeae018f2934 # v4
+        with:
+          output: codeql-results
+      - name: Archive CodeQL SARIF for diagnosis
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: codeql-sarif-${{ github.run_id }}
+          path: codeql-results/
+          if-no-files-found: warn
+          retention-days: 7
 
   secret-scan:
     name: Gitleaks secret scan
