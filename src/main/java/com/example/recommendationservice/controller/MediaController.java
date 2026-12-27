@@ -57,11 +57,6 @@ public class MediaController {
         this(storage, objectStorage, Optional.empty(), true);
     }
 
-    public MediaController(String storage, Optional<ObjectStorageService> objectStorage,
-                           Optional<MediaUploadReceiptRepository> receiptRepository) throws IOException {
-        this(storage, objectStorage, receiptRepository, true);
-    }
-
     private MediaController(String storage, Optional<ObjectStorageService> objectStorage,
                             Optional<MediaUploadReceiptRepository> receiptRepository,
                             boolean initializeStorage) throws IOException {
@@ -74,12 +69,6 @@ public class MediaController {
     public ResponseEntity<Map<String, String>> upload(
             MultipartFile file, String ownerId, String visibility) throws IOException {
         return uploadInternal(file, ownerId, visibility, null);
-    }
-
-    public ResponseEntity<Map<String, String>> upload(
-            MultipartFile file, String ownerId, String visibility, String idempotencyKey) throws IOException {
-        validateIdempotencyKey(idempotencyKey);
-        return uploadInternal(file, ownerId, visibility, idempotencyKey);
     }
 
     @PostMapping(consumes = MediaType.MULTIPART_FORM_DATA_VALUE)
