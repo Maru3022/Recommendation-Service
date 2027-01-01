@@ -7,7 +7,7 @@
 [FitFlow overview](https://github.com/Maru3022/project-hub) · [GitHub Actions](https://github.com/Maru3022/Recommendation-Service/actions)
 
 ![Java 21](https://img.shields.io/badge/Java-21-orange?logo=openjdk)
-![Spring Boot](https://img.shields.io/badge/Spring%20Boot-3.4.2-6DB33F?logo=springboot)
+![Spring Boot](https://img.shields.io/badge/Spring%20Boot-4.1.4-6DB33F?logo=springboot)
 ![Spring AI](https://img.shields.io/badge/Spring%20AI-OpenAI-412991?logo=openai)
 ![Elasticsearch](https://img.shields.io/badge/Elasticsearch-kNN-005571?logo=elasticsearch)
 ![PostgreSQL](https://img.shields.io/badge/PostgreSQL-data-4169E1?logo=postgresql)
