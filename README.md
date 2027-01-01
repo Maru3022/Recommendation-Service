@@ -168,7 +168,7 @@ flowchart LR
 
 ## 🧰 Технологический стек
 
-Java 21 · Spring Boot 3.4.2 · Spring AI · Spring Data JPA · PostgreSQL · Redis · Elasticsearch · Spring Kafka · Netflix Eureka Client · Resilience4j · Prometheus · Grafana · Loki · Docker · Kubernetes · Kustomize.
+Java 21 · Spring Boot 4.1.4 · Spring AI · Spring Data JPA · PostgreSQL · Redis · Elasticsearch · Spring Kafka · Netflix Eureka Client · Resilience4j · Prometheus · Grafana · Loki · Docker · Kubernetes · Kustomize.
 
 ## Observability
 
@@ -236,3 +236,14 @@ docker compose -f docker-compose.yml -f docker-compose.observability.yml up -d
 ---
 
 <p align="center"><sub>Recommendation Service · signals → ranking → personalized experience</sub></p>
+
+
+## Текущая конфигурация сборки
+
+| Параметр | Версия в текущем `main` |
+|---|---|
+| Java | 21 |
+| Spring Boot | 4.1.4 |
+| Spring Cloud | 2025.1.6 |
+
+Источник истины для этих значений — `pom.xml` текущей ветки. Интеграционный runtime FitFlow может закреплять отдельный проверенный commit сервиса в `fitflow-local/runtime-manifest.json`; такой pin не меняет версию default branch этого репозитория.
